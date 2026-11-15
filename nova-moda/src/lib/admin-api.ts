@@ -126,6 +126,32 @@ export interface ProductPayload {
   isActive: boolean;
 }
 
+export function buildProductPayloadFromApi(
+  product: ApiProduct,
+  overrides: Partial<ProductPayload> = {}
+): ProductPayload {
+  return {
+    id: product.id,
+    slug: product.slug,
+    categoryId: product.categoryId,
+    subcategory: product.subcategory,
+    brand: product.brand,
+    model: product.model,
+    name: product.name,
+    priceUsd: product.original_price_usd ?? product.price_usd,
+    specifications: product.specifications,
+    primaryImage: product.primary_image,
+    onSale: product.oferta,
+    discountPercent: product.discount_percent ?? null,
+    warranty: product.garantia,
+    transport: product.transporte,
+    invoice: product.factura,
+    topRank: product.top_rank,
+    isActive: product.isActive,
+    ...overrides,
+  };
+}
+
 export interface CategoryPayload {
   name: string;
   slug: string;
@@ -217,6 +243,33 @@ export function fetchAdminProducts(
     token,
     query.signal
   );
+}
+
+export async function fetchAllAdminProducts(
+  token: string,
+  signal?: AbortSignal
+): Promise<ApiProduct[]> {
+  const first = await fetchAdminProducts(token, {
+    visibility: "all",
+    page: 1,
+    pageSize: 100,
+    signal,
+  });
+  if (first.totalPages <= 1) {
+    return first.items;
+  }
+
+  const allItems = [...first.items];
+  for (let page = 2; page <= first.totalPages; page += 1) {
+    const res = await fetchAdminProducts(token, {
+      visibility: "all",
+      page,
+      pageSize: 100,
+      signal,
+    });
+    allItems.push(...res.items);
+  }
+  return allItems;
 }
 
 export function fetchAdminCategories(token: string): Promise<ApiCategory[]> {

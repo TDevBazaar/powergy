@@ -39,6 +39,7 @@ export function CategoryCard({ category }: { category: Category }) {
           <LazyImage
             src={image}
             alt={category.name}
+            sizes="(max-width: 640px) 112px, 144px"
             wrapperClassName="h-full w-full"
             className="group-hover:scale-105"
           />

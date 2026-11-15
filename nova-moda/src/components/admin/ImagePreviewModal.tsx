@@ -63,6 +63,7 @@ export function ZoomableThumb({
       <LazyImage
         src={cleanSrc}
         alt={alt}
+        sizes="96px"
         priority={priority}
         fallbackIconSize="sm"
         wrapperClassName="h-full w-full"

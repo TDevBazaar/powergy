@@ -104,6 +104,7 @@ export function CartView() {
                 <LazyImage
                   src={line.product.image}
                   alt={line.product.name}
+                  sizes="112px"
                   fallbackIconSize="sm"
                   wrapperClassName="h-full w-full"
                 />

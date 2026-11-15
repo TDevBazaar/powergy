@@ -113,6 +113,7 @@ export function CategoryView({ categoryId }: { categoryId: CategoryId }) {
           <LazyImage
             src={heroImage}
             alt={`Categoría ${category?.name ?? ""}`}
+            sizes="(max-width: 768px) 95vw, 1152px"
             priority
             wrapperClassName="h-44 w-full bg-ink sm:h-60"
             className="object-center"

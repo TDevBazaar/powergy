@@ -182,6 +182,7 @@ export function ProductDetailView({ productId }: { productId: string }) {
                 key={imgIndex}
                 src={product.images[imgIndex]}
                 alt={`${product.name} — imagen ${imgIndex + 1}`}
+                sizes="(max-width: 1024px) 100vw, 50vw"
                 priority
                 showPulseDot
                 wrapperClassName="h-full w-full"
@@ -206,6 +207,7 @@ export function ProductDetailView({ productId }: { productId: string }) {
                   <LazyImage
                     src={src}
                     alt=""
+                    sizes="96px"
                     fallbackIconSize="sm"
                     wrapperClassName="h-full w-full"
                   />

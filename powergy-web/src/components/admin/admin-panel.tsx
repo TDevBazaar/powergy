@@ -35,6 +35,13 @@ import {
 } from '@/lib/admin-api'
 import { getSupabaseClient } from '@/lib/supabase'
 import { obtenerUrlImagen } from '@/lib/image-url'
+import {
+  MAX_SOURCE_IMAGE_BYTES,
+  formatFileSize,
+  isSupportedImageFile,
+  optimizeImageBlob,
+  uploadOptimizedImageToStorage,
+} from '@/lib/image-upload'
 
 type Pestaña = 'productos' | 'categorias' | 'solicitudes'
 
@@ -671,12 +678,12 @@ export default function AdminPanel() {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file || !supabase) return
-    if (!['image/jpeg', 'image/png', 'image/webp', 'image/avif'].includes(file.type)) {
+    if (!isSupportedImageFile(file)) {
       setPanelError('Usa una imagen JPG, PNG, WebP o AVIF.')
       return
     }
-    if (file.size > 10 * 1024 * 1024) {
-      setPanelError('La imagen no puede superar los 10 MB.')
+    if (file.size > MAX_SOURCE_IMAGE_BYTES) {
+      setPanelError(`La imagen no puede superar los ${formatFileSize(MAX_SOURCE_IMAGE_BYTES)}.`)
       return
     }
 
@@ -685,17 +692,28 @@ export default function AdminPanel() {
     try {
       const bucket =
         process.env.NEXT_PUBLIC_SUPABASE_STORAGE_BUCKET || 'powergy-product-images'
-      const extension = file.name.split('.').pop()?.toLowerCase() || 'jpg'
-      const path = `${crypto.randomUUID()}.${extension}`
-      const { error } = await supabase.storage.from(bucket).upload(path, file, {
-        cacheControl: '31536000',
-        contentType: file.type,
-        upsert: false,
-      })
-      if (error) throw error
-      const { data } = supabase.storage.from(bucket).getPublicUrl(path)
-      setFormularioProducto((current) => ({ ...current, primaryImage: data.publicUrl }))
-      setNotice('Imagen cargada. Guarda el producto para aplicar el cambio.')
+      const optimized = await optimizeImageBlob(file)
+      const publicUrl = await uploadOptimizedImageToStorage(
+        supabase,
+        bucket,
+        '',
+        optimized
+      )
+      setFormularioProducto((current) => ({ ...current, primaryImage: publicUrl }))
+      const savedBytes = optimized.originalBytes - optimized.optimizedBytes
+      const savedPercent =
+        optimized.originalBytes > 0
+          ? Math.round((savedBytes / optimized.originalBytes) * 100)
+          : 0
+      if (optimized.wasOptimized && savedBytes > 0 && savedPercent >= 5) {
+        setNotice(
+          `Imagen optimizada y cargada (${formatFileSize(optimized.originalBytes)} -> ${formatFileSize(optimized.optimizedBytes)}, -${savedPercent}%). Guarda el producto para aplicar el cambio.`
+        )
+      } else {
+        setNotice(
+          `Imagen cargada (${formatFileSize(optimized.optimizedBytes)}). Guarda el producto para aplicar el cambio.`
+        )
+      }
     } catch (error) {
       setPanelError(mensajeError(error))
     } finally {
@@ -1671,7 +1689,9 @@ export default function AdminPanel() {
                           />
                         </label>
                         <p className="mt-1 text-xs text-neutral-400">
-                          {uploading ? 'Subiendo imagen...' : 'Imágenes de hasta 10 MB. Se guardan en Supabase Storage.'}
+                          {uploading
+                            ? 'Optimizando y subiendo imagen...'
+                            : 'Hasta 25 MB (JPG, PNG, WebP o AVIF). Se comprime a WebP automáticamente.'}
                         </p>
                         {campoFormulario('URL de la imagen', formularioProducto.primaryImage, (primaryImage) =>
                           setFormularioProducto((current) => ({ ...current, primaryImage })), { required: true })}

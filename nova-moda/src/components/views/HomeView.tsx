@@ -64,6 +64,7 @@ export function HomeView() {
               <LazyImage
                 src="/images/products/30cae5992ef4.jpg"
                 alt="Editorial de moda NOVA MODA"
+                sizes="(max-width: 640px) 92vw, 448px"
                 priority
                 wrapperClassName="h-full w-full"
               />
@@ -77,6 +78,7 @@ export function HomeView() {
                 <LazyImage
                   src={promo.images[0]}
                   alt={promo.name}
+                  sizes="64px"
                   priority
                   fallbackIconSize="sm"
                   wrapperClassName="h-14 w-14 shrink-0 rounded-2xl"
@@ -251,6 +253,7 @@ export function HomeView() {
             <LazyImage
               src={block.image}
               alt={block.title}
+              sizes="(max-width: 640px) 94vw, 560px"
               wrapperClassName="absolute inset-0 h-full w-full"
               className="group-hover:scale-105"
             />

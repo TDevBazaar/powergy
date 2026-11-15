@@ -11,6 +11,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  ImageDown,
   Link2,
   Loader2,
   Pencil,
@@ -48,6 +49,7 @@ import {
   ZoomableThumb,
   type PreviewImageData,
 } from "@/components/admin/ImagePreviewModal";
+import { OptimizeCatalogImagesDialog } from "@/components/admin/OptimizeCatalogImagesDialog";
 import { PaginationControls } from "@/components/shop/PaginationControls";
 import { QuantityStepper } from "@/components/shop/QuantityStepper";
 import { formatDate, formatPrice, formatPriceLabel } from "@/lib/format";
@@ -62,6 +64,7 @@ import {
 import {
   CANCELLATION_REASONS,
   STATUS_LABELS,
+  buildProductPayloadFromApi,
   closeOrder,
   createCategory,
   createProduct,
@@ -97,6 +100,16 @@ import {
   type OrderDatePreset,
 } from "@/lib/admin-dates";
 import { STORAGE_BUCKET, getSupabaseClient } from "@/lib/supabase";
+import {
+  MAX_SOURCE_IMAGE_BYTES,
+  fetchRemoteImageBlob,
+  formatFileSize,
+  inspectRemoteImageWeight,
+  isHeavyImageMeta,
+  isSupportedImageFile,
+  optimizeImageBlob,
+  uploadOptimizedImageToStorage,
+} from "@/lib/image-upload";
 import { reloadCatalog } from "@/lib/catalog";
 import { navigate, useRoute } from "@/lib/router";
 import { cn } from "@/lib/utils";
@@ -294,6 +307,64 @@ export function AdminView() {
   const [modalProducto, setModalProducto] = useState(false);
   const [formProducto, setFormProducto] = useState<ProductForm>(emptyProduct);
   const [subiendoImagen, setSubiendoImagen] = useState(false);
+  const [modalOptimizarImagenes, setModalOptimizarImagenes] = useState(false);
+  const [optimizandoImagenActual, setOptimizandoImagenActual] = useState(false);
+  const [imageWeightInfo, setImageWeightInfo] = useState<{
+    url: string;
+    bytes: number | null;
+    contentType: string | null;
+    checking: boolean;
+  } | null>(null);
+  const lastUploadedWeightRef = useRef<{
+    url: string;
+    bytes: number;
+    contentType: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const cleanUrl = formProducto.image.trim();
+    if (!modalProducto || !/^https?:\/\//i.test(cleanUrl)) {
+      setImageWeightInfo(null);
+      return;
+    }
+    const cached = lastUploadedWeightRef.current;
+    if (cached && cached.url === cleanUrl) {
+      setImageWeightInfo({
+        url: cleanUrl,
+        bytes: cached.bytes,
+        contentType: cached.contentType,
+        checking: false,
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setImageWeightInfo({
+        url: cleanUrl,
+        bytes: null,
+        contentType: null,
+        checking: true,
+      });
+      const weight = await inspectRemoteImageWeight(cleanUrl, controller.signal);
+      if (controller.signal.aborted) return;
+      if (!weight) {
+        setImageWeightInfo(null);
+        return;
+      }
+      setImageWeightInfo({
+        url: cleanUrl,
+        bytes: weight.bytes,
+        contentType: weight.contentType,
+        checking: false,
+      });
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [modalProducto, formProducto.image]);
 
   const [modalCategoria, setModalCategoria] = useState(false);
   const [formCategoria, setFormCategoria] = useState<CategoryForm>(emptyCategory);
@@ -1195,25 +1266,11 @@ export function AdminView() {
         await deactivateProduct(token, producto.id);
         toast.info(`“${producto.name}” oculto de la tienda`);
       } else {
-        await updateProduct(token, producto.id, {
-          id: producto.id,
-          slug: producto.slug,
-          categoryId: producto.categoryId,
-          subcategory: producto.subcategory,
-          brand: producto.brand,
-          model: producto.model,
-          name: producto.name,
-          priceUsd: producto.original_price_usd ?? producto.price_usd,
-          specifications: producto.specifications,
-          primaryImage: producto.primary_image,
-          onSale: producto.oferta,
-          discountPercent: producto.discount_percent ?? null,
-          warranty: producto.garantia,
-          transport: producto.transporte,
-          invoice: producto.factura,
-          topRank: producto.top_rank,
-          isActive: true,
-        });
+        await updateProduct(
+          token,
+          producto.id,
+          buildProductPayloadFromApi(producto, { isActive: true })
+        );
         toast.success(`“${producto.name}” visible otra vez`);
       }
       recargarTodo(true);
@@ -1224,36 +1281,85 @@ export function AdminView() {
     }
   };
 
+  const optimizarYSubirBlob = async (blob: Blob, accion: string) => {
+    if (!supabase) return;
+    const optimized = await optimizeImageBlob(blob);
+    const { publicUrl } = await uploadOptimizedImageToStorage(
+      supabase,
+      STORAGE_BUCKET,
+      "nova-moda",
+      optimized
+    );
+    lastUploadedWeightRef.current = {
+      url: publicUrl,
+      bytes: optimized.optimizedBytes,
+      contentType: optimized.contentType,
+    };
+    setFormProducto((prev) => ({ ...prev, image: publicUrl }));
+    setImageWeightInfo({
+      url: publicUrl,
+      bytes: optimized.optimizedBytes,
+      contentType: optimized.contentType,
+      checking: false,
+    });
+
+    const savedBytes = optimized.originalBytes - optimized.optimizedBytes;
+    const savedPercent =
+      optimized.originalBytes > 0
+        ? Math.round((savedBytes / optimized.originalBytes) * 100)
+        : 0;
+    if (optimized.wasOptimized && savedBytes > 0 && savedPercent >= 5) {
+      toast.success(
+        `${accion} (${formatFileSize(optimized.originalBytes)} -> ${formatFileSize(optimized.optimizedBytes)}, -${savedPercent}%)`
+      );
+    } else {
+      toast.success(`${accion} (${formatFileSize(optimized.optimizedBytes)})`);
+    }
+  };
+
   const subirImagen = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file || !supabase) return;
-    if (
-      !["image/jpeg", "image/png", "image/webp", "image/avif"].includes(file.type)
-    ) {
+    if (!isSupportedImageFile(file)) {
       toast.error("Usa una imagen JPG, PNG, WebP o AVIF.");
       return;
     }
-    if (file.size > 10 * 1024 * 1024) {
-      toast.error("La imagen no puede superar los 10 MB.");
+    if (file.size > MAX_SOURCE_IMAGE_BYTES) {
+      toast.error(
+        `La imagen no puede superar los ${formatFileSize(MAX_SOURCE_IMAGE_BYTES)}.`
+      );
       return;
     }
 
     setSubiendoImagen(true);
     try {
-      const extension = file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const path = `nova-moda/${crypto.randomUUID()}.${extension}`;
-      const { error } = await supabase.storage
-        .from(STORAGE_BUCKET)
-        .upload(path, file, { upsert: false, cacheControl: "31536000" });
-      if (error) throw error;
-      const { data } = supabase.storage.from(STORAGE_BUCKET).getPublicUrl(path);
-      setFormProducto((prev) => ({ ...prev, image: data.publicUrl }));
-      toast.success("Imagen subida");
+      await optimizarYSubirBlob(file, "Imagen optimizada y subida");
     } catch (error) {
       toast.error(mensajeError(error));
     } finally {
       setSubiendoImagen(false);
+    }
+  };
+
+  const optimizarImagenActual = async () => {
+    const currentUrl = formProducto.image.trim();
+    if (
+      !supabase ||
+      !currentUrl ||
+      optimizandoImagenActual ||
+      subiendoImagen
+    ) {
+      return;
+    }
+    setOptimizandoImagenActual(true);
+    try {
+      const sourceBlob = await fetchRemoteImageBlob(currentUrl);
+      await optimizarYSubirBlob(sourceBlob, "Imagen comprimida a WebP");
+    } catch (error) {
+      toast.error(mensajeError(error));
+    } finally {
+      setOptimizandoImagenActual(false);
     }
   };
 
@@ -1788,14 +1894,25 @@ export function AdminView() {
                 </button>
               )}
             </div>
-            <Button
-              onClick={abrirNuevoProducto}
-              disabled={categoriasActivas.length === 0}
-              className="h-11 w-full rounded-full px-5 text-[13px] font-medium sm:w-auto"
-            >
-              <Plus className="mr-1.5 h-4 w-4" />
-              Nuevo producto
-            </Button>
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:items-center">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setModalOptimizarImagenes(true)}
+                className="h-11 rounded-full border-input bg-card px-4 text-[13px] font-medium"
+              >
+                <ImageDown className="mr-1.5 h-4 w-4 text-camel-deep" />
+                <span className="truncate">Optimizar fotos</span>
+              </Button>
+              <Button
+                onClick={abrirNuevoProducto}
+                disabled={categoriasActivas.length === 0}
+                className="h-11 rounded-full px-5 text-[13px] font-medium"
+              >
+                <Plus className="mr-1.5 h-4 w-4" />
+                Nuevo producto
+              </Button>
+            </div>
           </div>
 
           <div className="mb-4 rounded-[1.4rem] bg-card p-3.5 shadow-card sm:p-4">
@@ -3496,20 +3613,60 @@ export function AdminView() {
                     placeholder="https://…"
                     className="h-11 rounded-2xl border-input bg-background"
                   />
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[12px] font-medium text-camel-deep">
-                    {subiendoImagen ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Plus className="h-3.5 w-3.5" />
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[12px] font-medium text-camel-deep">
+                      {subiendoImagen ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Plus className="h-3.5 w-3.5" />
+                      )}
+                      <span>Subir una imagen (se comprime a WebP)</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/avif"
+                        onChange={subirImagen}
+                        className="hidden"
+                      />
+                    </label>
+                    {imageWeightInfo && !imageWeightInfo.checking && imageWeightInfo.bytes !== null && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                            isHeavyImageMeta(
+                              imageWeightInfo.bytes,
+                              imageWeightInfo.contentType
+                            )
+                              ? "bg-amber-100 text-amber-800"
+                              : "bg-secondary text-muted-foreground"
+                          )}
+                        >
+                          Peso: {formatFileSize(imageWeightInfo.bytes)}
+                          {imageWeightInfo.contentType?.includes("png") ? " · PNG" : ""}
+                        </span>
+                        {isHeavyImageMeta(
+                          imageWeightInfo.bytes,
+                          imageWeightInfo.contentType
+                        ) && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={optimizarImagenActual}
+                            disabled={optimizandoImagenActual || subiendoImagen}
+                            className="h-7 rounded-full border-camel/45 px-2.5 text-[11px] font-medium text-camel-deep hover:bg-camel/10"
+                          >
+                            {optimizandoImagenActual ? (
+                              <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                            ) : (
+                              <ImageDown className="mr-1 h-3 w-3" />
+                            )}
+                            Optimizar ahora
+                          </Button>
+                        )}
+                      </div>
                     )}
-                    <span>Subir una imagen</span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
-                      onChange={subirImagen}
-                      className="hidden"
-                    />
-                  </label>
+                  </div>
                 </div>
               </div>
             </div>
@@ -4081,6 +4238,22 @@ export function AdminView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ── Optimizador de catálogo de imágenes ── */}
+      {token && (
+        <OptimizeCatalogImagesDialog
+          open={modalOptimizarImagenes}
+          onOpenChange={setModalOptimizarImagenes}
+          token={token}
+          supabase={supabase}
+          onCompleted={(updatedImages) => {
+            if (Object.keys(updatedImages).length > 0) {
+              mergeProductImages(updatedImages);
+            }
+            recargarTodo(true);
+          }}
+        />
+      )}
 
       {/* ── Visor ampliado de imagen ── */}
       <ImagePreviewModal

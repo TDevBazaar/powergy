@@ -73,6 +73,7 @@ export function ProductCard({ product, className }: ProductCardProps) {
             <LazyImage
               src={product.image}
               alt={product.name}
+              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
               showPulseDot
               wrapperClassName="h-full w-full"
               className="group-hover:scale-[1.06]"
