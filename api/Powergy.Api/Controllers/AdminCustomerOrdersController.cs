@@ -6,16 +6,16 @@ using Powergy.Api.Services;
 
 namespace Powergy.Api.Controllers;
 
-/// <summary>Lists, reports and closes customer order requests for administrators.</summary>
+/// <summary>Lists, reports and closes customer order requests for sellers and administrators.</summary>
 [ApiController]
 [Route("api/admin/orders")]
-[Authorize(Policy = "AdminOnly")]
+[Authorize(Policy = "SellerOrAdmin")]
 [Produces("application/json")]
 public sealed class AdminCustomerOrdersController(
     ICustomerOrderService orders,
     ICurrentAdminAccessor admins) : ControllerBase
 {
-    /// <summary>Returns a filtered page of order requests.</summary>
+    /// <summary>Returns a filtered page of order requests scoped to the caller.</summary>
     [HttpGet]
     [ProducesResponseType(typeof(PagedResponse<CustomerOrderListItemResponse>), StatusCodes.Status200OK)]
     public async Task<ActionResult<PagedResponse<CustomerOrderListItemResponse>>> GetOrders(
@@ -25,7 +25,7 @@ public sealed class AdminCustomerOrdersController(
         return Ok(await orders.GetPageAsync(request, cancellationToken));
     }
 
-    /// <summary>Returns request, closure and revenue counts for a period.</summary>
+    /// <summary>Returns request, closure, revenue and affiliate commission metrics for a period.</summary>
     [HttpGet("metrics")]
     [ProducesResponseType(typeof(CustomerOrderMetricsResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<CustomerOrderMetricsResponse>> GetMetrics(
@@ -48,13 +48,11 @@ public sealed class AdminCustomerOrdersController(
         return order is null ? NotFound() : Ok(order);
     }
 
-    /// <summary>
-    /// Finaliza una solicitud (vendida o cancelada) registrando al administrador, el
-    /// motivo cuando se cancela y las líneas finales cuando cambian.
-    /// </summary>
+    /// <summary>Finalizes an order request (sold or cancelled) by the product owner or superadmin.</summary>
     [HttpPost("{id:guid}/close")]
     [ProducesResponseType(typeof(CustomerOrderResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<CustomerOrderResponse>> CloseOrder(
         Guid id,

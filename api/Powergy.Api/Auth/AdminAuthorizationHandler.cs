@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Powergy.Api.Data;
+using Powergy.Api.Models;
 
 namespace Powergy.Api.Auth;
 
@@ -18,12 +19,17 @@ public sealed class AdminAuthorizationHandler(PowergyDbContext db)
             return;
         }
 
-        var isAdmin = await db.AdminUsers.AnyAsync(
-            admin => admin.SupabaseUserId == supabaseUserId
-                && admin.IsActive
-                && admin.Role == "admin");
+        var isAuthorized = requirement.RequireSuperAdmin
+            ? await db.AdminUsers.AnyAsync(
+                admin => admin.SupabaseUserId == supabaseUserId
+                    && admin.IsActive
+                    && admin.Role == UserRoles.Admin)
+            : await db.AdminUsers.AnyAsync(
+                admin => admin.SupabaseUserId == supabaseUserId
+                    && admin.IsActive
+                    && (admin.Role == UserRoles.Admin || admin.Role == UserRoles.Seller));
 
-        if (isAdmin)
+        if (isAuthorized)
         {
             context.Succeed(requirement);
         }

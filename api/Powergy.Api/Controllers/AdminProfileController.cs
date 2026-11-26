@@ -6,16 +6,16 @@ using Powergy.Api.Services;
 
 namespace Powergy.Api.Controllers;
 
-/// <summary>Lets each signed-in administrator configure their referral link and WhatsApp number.</summary>
+/// <summary>Lets each signed-in seller or administrator configure their public profile, handle, WhatsApp and affiliate routing.</summary>
 [ApiController]
 [Route("api/admin/profile")]
-[Authorize(Policy = "AdminOnly")]
+[Authorize(Policy = "SellerOrAdmin")]
 [Produces("application/json")]
 public sealed class AdminProfileController(
     ISellerService sellers,
     ICurrentAdminAccessor admins) : ControllerBase
 {
-    /// <summary>Returns the current administrator's referral link and WhatsApp settings.</summary>
+    /// <summary>Returns the current seller/administrator profile settings.</summary>
     [HttpGet]
     [ProducesResponseType(typeof(AdminSellerProfileResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -32,7 +32,7 @@ public sealed class AdminProfileController(
         return Ok(await sellers.GetAdminProfileAsync(adminUserId.Value, cancellationToken));
     }
 
-    /// <summary>Updates the current administrator's display name, referral code and WhatsApp phone.</summary>
+    /// <summary>Updates the current seller/administrator profile.</summary>
     [HttpPut]
     [ProducesResponseType(typeof(AdminSellerProfileResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

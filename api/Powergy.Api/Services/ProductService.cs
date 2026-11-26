@@ -1,6 +1,7 @@
 using System.Buffers.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Powergy.Api.Auth;
 using Powergy.Api.Contracts;
 using Powergy.Api.Data;
 using Powergy.Api.Exceptions;
@@ -9,7 +10,11 @@ using Powergy.Api.Specifications;
 
 namespace Powergy.Api.Services;
 
-public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) : IProductService
+public sealed class ProductService(
+    PowergyDbContext db,
+    IAuditLogService audit,
+    ICurrentAdminAccessor actors,
+    INotificationService notifications) : IProductService
 {
     private sealed record ProductCursorToken(
         string Sort,
@@ -18,19 +23,20 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
         string Name,
         decimal EffectivePrice,
         bool IsUnpriced,
-        DateTime CreatedAt);
+        DateTime CreatedAt,
+        DateTime? BumpedAt = null);
 
     public Task<PagedResponse<ProductResponse>> GetPublicPageAsync(
         ProductQueryRequest request,
         CancellationToken cancellationToken)
-        => GetPageAsync(request, admin: false, cancellationToken);
+        => GetPageAsync(request, admin: false, enforcedOwnerId: null, cancellationToken);
 
     public async Task<CursorPagedResponse<ProductResponse>> GetPublicCursorPageAsync(
         ProductCursorQueryRequest request,
         CancellationToken cancellationToken)
     {
-        var sort = ProductSortModes.Resolve(request.Sort);
         var store = StoreKeys.Resolve(request.Store);
+        var sort = ProductSortModes.Resolve(request.Sort, store);
         var cursor = string.IsNullOrWhiteSpace(request.Cursor)
             ? null
             : DecodeCursor(request.Cursor.Trim(), sort);
@@ -77,7 +83,8 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
             .Where(product =>
                 product.Store == tienda
                 && product.IsActive
-                && product.Category.IsActive);
+                && product.Category.IsActive
+                && (product.OwnerAdminUserId == null || product.OwnerAdminUser!.IsActive));
 
         var totalActive = await activeQuery.CountAsync(cancellationToken);
         var maxPriceUsd = await activeQuery.MaxAsync(
@@ -93,10 +100,17 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
         return new ProductCatalogMetaResponse(totalActive, maxPriceUsd);
     }
 
-    public Task<PagedResponse<ProductResponse>> GetAdminPageAsync(
+    public async Task<PagedResponse<ProductResponse>> GetAdminPageAsync(
         ProductQueryRequest request,
         CancellationToken cancellationToken)
-        => GetPageAsync(request, admin: true, cancellationToken);
+    {
+        var store = StoreKeys.Resolve(request.Store);
+        var actor = await actors.GetRequiredActorAsync(cancellationToken);
+        actor.EnsureStoreAccess(store);
+
+        Guid? enforcedOwnerId = actor.IsSuperAdmin ? null : actor.Id;
+        return await GetPageAsync(request, admin: true, enforcedOwnerId, cancellationToken);
+    }
 
     public async Task<ProductResponse?> GetBySlugAsync(
         string slug,
@@ -165,8 +179,12 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
         CreateProductRequest request,
         CancellationToken cancellationToken)
     {
-        var slug = RequiredText(request.Slug, nameof(request.Slug));
         var store = StoreKeys.Resolve(request.Store);
+        var actor = await actors.GetRequiredActorAsync(cancellationToken);
+        actor.EnsureStoreAccess(store);
+        actor.EnsureNotSuspended();
+
+        var slug = RequiredText(request.Slug, nameof(request.Slug));
         var id = string.IsNullOrWhiteSpace(request.Id)
             ? $"PRD-{Guid.NewGuid():N}"
             : RequiredText(request.Id, nameof(request.Id));
@@ -193,12 +211,22 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
             request.PriceUsd,
             request.DiscountPercent);
 
+        var (allowAffiliates, commissionType, commissionValue) = ValidateAffiliateConfig(
+            request.AllowAffiliates,
+            request.AffiliateCommissionType,
+            request.AffiliateCommissionValue,
+            request.PriceUsd,
+            request.OnSale,
+            discountPercent);
+
+        var now = DateTime.UtcNow;
         var product = new Product
         {
             Id = id,
             Slug = slug,
             Store = store,
             CategoryId = request.CategoryId,
+            OwnerAdminUserId = actor.Id,
             Subcategory = RequiredText(request.Subcategory, nameof(request.Subcategory)),
             Brand = RequiredText(request.Brand, nameof(request.Brand)),
             Model = RequiredText(request.Model, nameof(request.Model)),
@@ -211,12 +239,18 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
             Warranty = request.Warranty,
             Transport = request.Transport,
             Invoice = request.Invoice,
-            TopRank = request.TopRank
+            TopRank = actor.IsSuperAdmin ? request.TopRank : null,
+            BumpedAt = now,
+            RenewCount = 0,
+            AllowAffiliates = allowAffiliates,
+            AffiliateCommissionType = commissionType,
+            AffiliateCommissionValue = commissionValue
         };
 
         db.Products.Add(product);
         await db.SaveChangesAsync(cancellationToken);
         await db.Entry(product).Reference(item => item.Category).LoadAsync(cancellationToken);
+        await db.Entry(product).Reference(item => item.OwnerAdminUser).LoadAsync(cancellationToken);
 
         await audit.RecordAsync(
             AuditEntityTypes.Product,
@@ -225,6 +259,7 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
             new AuditChangeSet()
                 .Add("slug", null, product.Slug)
                 .Add("categoryId", null, product.CategoryId)
+                .Add("ownerAdminUserId", null, product.OwnerAdminUserId)
                 .Add("name", null, product.Name)
                 .Add("brand", null, product.Brand)
                 .Add("model", null, product.Model)
@@ -233,12 +268,40 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
                 .Add("primaryImage", null, product.PrimaryImage)
                 .Add("onSale", null, product.OnSale)
                 .Add("discountPercent", null, product.DiscountPercent)
+                .Add("allowAffiliates", null, product.AllowAffiliates)
+                .Add("affiliateCommissionType", null, product.AffiliateCommissionType)
+                .Add("affiliateCommissionValue", null, product.AffiliateCommissionValue)
                 .Add("warranty", null, product.Warranty)
                 .Add("transport", null, product.Transport)
                 .Add("invoice", null, product.Invoice)
                 .Add("topRank", null, product.TopRank)
                 .Build(),
             cancellationToken);
+
+        if (actor.IsSeller)
+        {
+            var sellerLabel = product.OwnerAdminUser is null
+                ? (actor.DisplayName ?? actor.Handle ?? "Vendedor")
+                : SellerMappings.DisplayLabel(product.OwnerAdminUser);
+            var priceText = product.PriceUsd is > 0m ? $" (${product.PriceUsd.Value:0.##} USD)" : " (A consultar)";
+            await notifications.NotifySuperAdminsAsync(
+                store,
+                NotificationTypes.NewProductPublished,
+                $"Nueva publicación de {sellerLabel}",
+                $"{sellerLabel} publicó \"{product.Name}\"{priceText} en {product.Category.Name}. Revisa la bandeja de moderación si necesitas retirarlo.",
+                AuditEntityTypes.Product,
+                product.Id,
+                new
+                {
+                    productId = product.Id,
+                    productSlug = product.Slug,
+                    productName = product.Name,
+                    sellerId = actor.Id,
+                    sellerHandle = actor.Handle,
+                    sellerName = sellerLabel
+                },
+                cancellationToken);
+        }
 
         return ProductResponse.From(product);
     }
@@ -249,12 +312,28 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
         CancellationToken cancellationToken)
     {
         var store = StoreKeys.Resolve(request.Store);
+        var actor = await actors.GetRequiredActorAsync(cancellationToken);
+        actor.EnsureStoreAccess(store);
+        actor.EnsureNotSuspended();
+
         var product = await db.Products
             .Include(item => item.Category)
+            .Include(item => item.OwnerAdminUser)
             .FirstOrDefaultAsync(
                 item => item.Id == id && item.Store == store,
                 cancellationToken)
             ?? throw new ApiNotFoundException("No se encontró el producto.");
+
+        if (!actor.IsSuperAdmin && product.OwnerAdminUserId != actor.Id)
+        {
+            throw new ApiForbiddenException("Solo puedes editar tus propios productos.");
+        }
+
+        if (!actor.IsSuperAdmin && product.ModeratedAt is not null && request.IsActive && !product.IsActive)
+        {
+            throw new ApiForbiddenException(
+                "Este anuncio fue retirado por moderación y solo un administrador puede volver a activarlo.");
+        }
 
         var category = await db.Categories.FirstOrDefaultAsync(
             item => item.Id == request.CategoryId
@@ -279,6 +358,14 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
             request.PriceUsd,
             request.DiscountPercent);
 
+        var (allowAffiliates, commissionType, commissionValue) = ValidateAffiliateConfig(
+            request.AllowAffiliates,
+            request.AffiliateCommissionType,
+            request.AffiliateCommissionValue,
+            request.PriceUsd,
+            request.OnSale,
+            discountPercent);
+
         var anterior = new
         {
             product.Slug,
@@ -296,7 +383,10 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
             product.Transport,
             product.Invoice,
             product.TopRank,
-            product.IsActive
+            product.IsActive,
+            product.AllowAffiliates,
+            product.AffiliateCommissionType,
+            product.AffiliateCommissionValue
         };
 
         product.Slug = slug;
@@ -314,8 +404,20 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
         product.Warranty = request.Warranty;
         product.Transport = request.Transport;
         product.Invoice = request.Invoice;
-        product.TopRank = request.TopRank;
+        if (actor.IsSuperAdmin)
+        {
+            product.TopRank = request.TopRank;
+            if (request.IsActive && product.ModeratedAt is not null)
+            {
+                product.ModeratedAt = null;
+                product.ModeratedByAdminUserId = null;
+                product.ModerationReason = null;
+            }
+        }
         product.IsActive = request.IsActive;
+        product.AllowAffiliates = allowAffiliates;
+        product.AffiliateCommissionType = commissionType;
+        product.AffiliateCommissionValue = commissionValue;
 
         await db.SaveChangesAsync(cancellationToken);
 
@@ -336,6 +438,9 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
                 .Add("primaryImage", anterior.PrimaryImage, product.PrimaryImage)
                 .Add("onSale", anterior.OnSale, product.OnSale)
                 .Add("discountPercent", anterior.DiscountPercent, product.DiscountPercent)
+                .Add("allowAffiliates", anterior.AllowAffiliates, product.AllowAffiliates)
+                .Add("affiliateCommissionType", anterior.AffiliateCommissionType, product.AffiliateCommissionType)
+                .Add("affiliateCommissionValue", anterior.AffiliateCommissionValue, product.AffiliateCommissionValue)
                 .Add("warranty", anterior.Warranty, product.Warranty)
                 .Add("transport", anterior.Transport, product.Transport)
                 .Add("invoice", anterior.Invoice, product.Invoice)
@@ -353,10 +458,19 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
         CancellationToken cancellationToken)
     {
         var tienda = StoreKeys.Resolve(store);
+        var actor = await actors.GetRequiredActorAsync(cancellationToken);
+        actor.EnsureStoreAccess(tienda);
+        actor.EnsureNotSuspended();
+
         var product = await db.Products.FirstOrDefaultAsync(
             item => item.Id == id && item.Store == tienda,
             cancellationToken)
             ?? throw new ApiNotFoundException("No se encontró el producto.");
+
+        if (!actor.IsSuperAdmin && product.OwnerAdminUserId != actor.Id)
+        {
+            throw new ApiForbiddenException("Solo puedes desactivar tus propios productos.");
+        }
 
         if (product.IsActive)
         {
@@ -372,19 +486,195 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
         }
     }
 
+    public async Task<RenewProductsResponse> RenewAsync(
+        RenewProductsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var store = StoreKeys.Resolve(request.Store ?? StoreKeys.Deve);
+        var actor = await actors.GetRequiredActorAsync(cancellationToken);
+        actor.EnsureStoreAccess(store);
+        actor.EnsureNotSuspended();
+
+        var mode = request.Mode?.Trim().ToLowerInvariant() ?? "selected";
+        if (mode is not ("all" or "selected"))
+        {
+            throw new ApiValidationException("El modo de renovación debe ser 'all' o 'selected'.");
+        }
+
+        List<Product> candidates;
+        if (mode == "all")
+        {
+            var query = db.Products.Where(product => product.Store == store && product.IsActive);
+            query = actor.IsSuperAdmin
+                ? query.Where(product => product.OwnerAdminUserId == actor.Id || product.OwnerAdminUserId == null)
+                : query.Where(product => product.OwnerAdminUserId == actor.Id);
+
+            candidates = await query.ToListAsync(cancellationToken);
+        }
+        else
+        {
+            var ids = (request.ProductIds ?? [])
+                .Where(id => !string.IsNullOrWhiteSpace(id))
+                .Select(id => id.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .Take(100)
+                .ToArray();
+
+            if (ids.Length == 0)
+            {
+                throw new ApiValidationException("Selecciona al menos un producto para renovar.");
+            }
+
+            candidates = await db.Products
+                .Where(product => product.Store == store && ids.Contains(product.Id))
+                .ToListAsync(cancellationToken);
+
+            if (!actor.IsSuperAdmin && candidates.Any(product => product.OwnerAdminUserId != actor.Id))
+            {
+                throw new ApiForbiddenException("Solo puedes renovar tus propios anuncios.");
+            }
+        }
+
+        var now = DateTime.UtcNow;
+        var cutoff = now.Subtract(ProductResponse.RenewalCooldown);
+        var renewed = new List<RenewedProductItemResponse>();
+        var skipped = new List<SkippedRenewProductItemResponse>();
+
+        foreach (var product in candidates)
+        {
+            if (!product.IsActive || product.ModeratedAt is not null)
+            {
+                skipped.Add(new SkippedRenewProductItemResponse(
+                    product.Id,
+                    product.Name,
+                    product.ModeratedAt is not null
+                        ? "Retirado por moderación."
+                        : "El producto está oculto.",
+                    null));
+                continue;
+            }
+
+            var currentBumped = product.BumpedAt == default ? product.CreatedAt : product.BumpedAt;
+            if (currentBumped > cutoff)
+            {
+                var nextAt = new DateTimeOffset(DateTime.SpecifyKind(currentBumped, DateTimeKind.Utc))
+                    .Add(ProductResponse.RenewalCooldown);
+                skipped.Add(new SkippedRenewProductItemResponse(
+                    product.Id,
+                    product.Name,
+                    "Solo puedes renovar cada 24 horas.",
+                    nextAt));
+                continue;
+            }
+
+            product.BumpedAt = now;
+            product.RenewCount += 1;
+
+            var bumpedOffset = new DateTimeOffset(DateTime.SpecifyKind(now, DateTimeKind.Utc));
+            renewed.Add(new RenewedProductItemResponse(
+                product.Id,
+                product.Name,
+                bumpedOffset,
+                bumpedOffset.Add(ProductResponse.RenewalCooldown),
+                product.RenewCount));
+        }
+
+        if (renewed.Count > 0)
+        {
+            await db.SaveChangesAsync(cancellationToken);
+
+            await audit.RecordAsync(
+                AuditEntityTypes.Product,
+                renewed.Count == 1 ? renewed[0].ProductId : $"batch:{renewed.Count}",
+                AuditActions.Renew,
+                new AuditChangeSet()
+                    .Add("mode", null, mode)
+                    .Add("renewedIds", null, renewed.Select(item => item.ProductId).ToArray())
+                    .Build(),
+                cancellationToken);
+        }
+
+        return new RenewProductsResponse(
+            renewed,
+            skipped,
+            renewed.Count,
+            skipped.Count);
+    }
+
+    private static (bool AllowAffiliates, string? CommissionType, decimal? CommissionValue) ValidateAffiliateConfig(
+        bool allowAffiliates,
+        string? rawType,
+        decimal? rawValue,
+        decimal? priceUsd,
+        bool onSale,
+        int? discountPercent)
+    {
+        if (!allowAffiliates)
+        {
+            return (false, null, null);
+        }
+
+        var commissionType = AffiliateCommissionTypes.Normalize(rawType);
+        if (!AffiliateCommissionTypes.IsValid(commissionType))
+        {
+            throw new ApiValidationException(
+                "Elige el tipo de comisión para afiliados: porcentaje ('percent') o monto fijo ('fixed_usd').");
+        }
+
+        if (rawValue is null or <= 0m)
+        {
+            throw new ApiValidationException("Indica una comisión mayor a cero para tus afiliados.");
+        }
+
+        var value = Math.Round(rawValue.Value, 2, MidpointRounding.AwayFromZero);
+
+        if (commissionType == AffiliateCommissionTypes.Percent)
+        {
+            if (value < 1m || value > 90m)
+            {
+                throw new ApiValidationException(
+                    "La comisión porcentual para afiliados debe estar entre 1% y 90%.");
+            }
+        }
+        else
+        {
+            if (value > 100000m)
+            {
+                throw new ApiValidationException("La comisión fija excede el límite permitido.");
+            }
+
+            if (priceUsd is > 0m)
+            {
+                var effective = onSale && discountPercent is > 0
+                    ? Math.Max(0.01m, Math.Round(priceUsd.Value * (100m - discountPercent.Value) / 100m, 2))
+                    : priceUsd.Value;
+                if (value >= effective)
+                {
+                    throw new ApiValidationException(
+                        "La comisión fija en USD debe ser menor al precio de venta del producto.");
+                }
+            }
+        }
+
+        return (true, commissionType, value);
+    }
+
     private static string? Recortar(string? value, int maximo = 500) =>
         value is null || value.Length <= maximo ? value : $"{value[..maximo]}…";
 
     private async Task<PagedResponse<ProductResponse>> GetPageAsync(
         ProductQueryRequest request,
         bool admin,
+        Guid? enforcedOwnerId,
         CancellationToken cancellationToken)
     {
-        var sort = ProductSortModes.Resolve(request.Sort);
+        var store = StoreKeys.Resolve(request.Store);
+        var sort = ProductSortModes.Resolve(request.Sort, store);
         var specification = new ProductCatalogSpecification(
             request,
             admin,
-            StoreKeys.Resolve(request.Store));
+            store,
+            enforcedOwnerId);
         var filteredQuery = ApplySearchTerms(
             SpecificationEvaluator.GetQuery(db.Products.AsNoTracking(), specification),
             request.Q);
@@ -427,7 +717,12 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
                 || EF.Functions.ILike(product.Model, pattern, "\\")
                 || EF.Functions.ILike(product.Subcategory, pattern, "\\")
                 || EF.Functions.ILike(product.Specifications, pattern, "\\")
-                || EF.Functions.ILike(product.Category.Name, pattern, "\\"));
+                || EF.Functions.ILike(product.Category.Name, pattern, "\\")
+                || (product.OwnerAdminUser != null
+                    && ((product.OwnerAdminUser.DisplayName != null
+                            && EF.Functions.ILike(product.OwnerAdminUser.DisplayName, pattern, "\\"))
+                        || (product.OwnerAdminUser.Handle != null
+                            && EF.Functions.ILike(product.OwnerAdminUser.Handle, pattern, "\\")))));
         }
 
         return query;
@@ -470,6 +765,9 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
             ProductSortModes.Nuevos => query
                 .OrderByDescending(product => product.CreatedAt)
                 .ThenBy(product => product.Id),
+            ProductSortModes.Recientes => query
+                .OrderByDescending(product => product.BumpedAt)
+                .ThenByDescending(product => product.Id),
             _ => query
                 .OrderBy(product => product.TopRank)
                 .ThenBy(product => product.Name)
@@ -545,6 +843,13 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
                     || (product.CreatedAt == cursor.CreatedAt
                         && string.Compare(product.Id, cursor.Id) > 0));
 
+            case ProductSortModes.Recientes:
+                var cursorBumped = cursor.BumpedAt ?? cursor.CreatedAt;
+                return query.Where(product =>
+                    product.BumpedAt < cursorBumped
+                    || (product.BumpedAt == cursorBumped
+                        && string.Compare(product.Id, cursor.Id) < 0));
+
             default:
                 if (cursor.TopRank.HasValue)
                 {
@@ -572,6 +877,7 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
         var effectivePrice = isUnpriced
             ? 0m
             : ProductPricing.GetEffectivePriceUsd(product) ?? 0m;
+        var rawBumped = product.BumpedAt == default ? product.CreatedAt : product.BumpedAt;
         var token = new ProductCursorToken(
             sort,
             product.Id,
@@ -579,7 +885,8 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
             product.Name,
             effectivePrice,
             isUnpriced,
-            DateTime.SpecifyKind(product.CreatedAt, DateTimeKind.Utc));
+            DateTime.SpecifyKind(product.CreatedAt, DateTimeKind.Utc),
+            DateTime.SpecifyKind(rawBumped, DateTimeKind.Utc));
 
         var bytes = JsonSerializer.SerializeToUtf8Bytes(token);
         return Base64Url.EncodeToString(bytes);
@@ -603,7 +910,10 @@ public sealed class ProductService(PowergyDbContext db, IAuditLogService audit) 
             {
                 CreatedAt = DateTime.SpecifyKind(
                     token.CreatedAt.ToUniversalTime(),
-                    DateTimeKind.Utc)
+                    DateTimeKind.Utc),
+                BumpedAt = token.BumpedAt.HasValue
+                    ? DateTime.SpecifyKind(token.BumpedAt.Value.ToUniversalTime(), DateTimeKind.Utc)
+                    : null
             };
         }
         catch (Exception exception) when (exception is FormatException or JsonException or ArgumentException)

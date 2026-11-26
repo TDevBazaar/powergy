@@ -148,12 +148,18 @@ builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("AdminOnly", policy =>
         policy.RequireAuthenticatedUser()
-            .AddRequirements(new AdminRequirement()));
+            .AddRequirements(new AdminRequirement(requireSuperAdmin: true)));
+    options.AddPolicy("SellerOrAdmin", policy =>
+        policy.RequireAuthenticatedUser()
+            .AddRequirements(new AdminRequirement(requireSuperAdmin: false)));
 });
 builder.Services.AddScoped<IAuthorizationHandler, AdminAuthorizationHandler>();
 builder.Services.AddScoped<ICurrentAdminAccessor, CurrentAdminAccessor>();
 builder.Services.AddScoped<IAuditLogService, AuditLogService>();
+builder.Services.AddScoped<INotificationService, NotificationService>();
 builder.Services.AddScoped<ISellerService, SellerService>();
+builder.Services.AddScoped<IAffiliateService, AffiliateService>();
+builder.Services.AddScoped<IModerationService, ModerationService>();
 builder.Services.AddScoped<IProductService, ProductService>();
 builder.Services.AddScoped<ICategoryService, CategoryService>();
 builder.Services.AddScoped<ICustomerOrderService, CustomerOrderService>();

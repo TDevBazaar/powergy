@@ -14,6 +14,8 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
     public DbSet<CustomerOrderStatusHistory> CustomerOrderStatusHistory =>
         Set<CustomerOrderStatusHistory>();
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
+    public DbSet<ProductAffiliation> ProductAffiliations => Set<ProductAffiliation>();
+    public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -76,6 +78,7 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
                 .HasColumnName("store").HasMaxLength(40).IsRequired();
             entity.HasIndex(product => new { product.Store, product.Slug }).IsUnique();
             entity.Property(product => product.CategoryId).HasColumnName("category_id");
+            entity.Property(product => product.OwnerAdminUserId).HasColumnName("owner_admin_user_id");
             entity.Property(product => product.Subcategory)
                 .HasColumnName("subcategory").HasMaxLength(120).IsRequired();
             entity.Property(product => product.Brand)
@@ -97,6 +100,21 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
             entity.Property(product => product.Invoice).HasColumnName("invoice");
             entity.Property(product => product.TopRank).HasColumnName("top_rank");
             entity.Property(product => product.IsActive).HasColumnName("is_active");
+            entity.Property(product => product.BumpedAt)
+                .HasColumnName("bumped_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.Property(product => product.RenewCount)
+                .HasColumnName("renew_count").HasDefaultValue(0);
+            entity.Property(product => product.AllowAffiliates)
+                .HasColumnName("allow_affiliates").HasDefaultValue(false);
+            entity.Property(product => product.AffiliateCommissionType)
+                .HasColumnName("affiliate_commission_type").HasMaxLength(16);
+            entity.Property(product => product.AffiliateCommissionValue)
+                .HasColumnName("affiliate_commission_value").HasPrecision(10, 2);
+            entity.Property(product => product.ModeratedAt).HasColumnName("moderated_at");
+            entity.Property(product => product.ModeratedByAdminUserId)
+                .HasColumnName("moderated_by_admin_user_id");
+            entity.Property(product => product.ModerationReason)
+                .HasColumnName("moderation_reason").HasMaxLength(500);
             entity.Property(product => product.CreatedAt)
                 .HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
             entity.Property(product => product.UpdatedAt)
@@ -105,9 +123,23 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
                 .WithMany(category => category.Products)
                 .HasForeignKey(product => product.CategoryId)
                 .OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(product => product.OwnerAdminUser)
+                .WithMany(admin => admin.OwnedProducts)
+                .HasForeignKey(product => product.OwnerAdminUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(product => product.ModeratedByAdminUser)
+                .WithMany()
+                .HasForeignKey(product => product.ModeratedByAdminUserId)
+                .OnDelete(DeleteBehavior.SetNull);
             entity.HasIndex(product => new { product.Store, product.CategoryId, product.IsActive });
             entity.HasIndex(product => new { product.Store, product.IsActive, product.TopRank, product.Name, product.Id });
             entity.HasIndex(product => new { product.Store, product.TopRank, product.Name, product.Id });
+            entity.HasIndex(product => new { product.Store, product.IsActive, product.BumpedAt, product.Id })
+                .IsDescending(false, false, true, true);
+            entity.HasIndex(product => new { product.Store, product.OwnerAdminUserId, product.BumpedAt })
+                .IsDescending(false, false, true);
+            entity.HasIndex(product => new { product.Store, product.CreatedAt })
+                .IsDescending(false, true);
             entity.HasIndex(product => product.OnSale);
         });
 
@@ -123,13 +155,100 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
             entity.Property(admin => admin.WhatsAppPhone).HasColumnName("whatsapp_phone").HasMaxLength(20);
             entity.Property(admin => admin.Role)
                 .HasColumnName("role").HasMaxLength(40).IsRequired();
+            entity.Property(admin => admin.AllowedStore)
+                .HasColumnName("allowed_store").HasMaxLength(40);
+            entity.Property(admin => admin.Handle)
+                .HasColumnName("handle").HasMaxLength(60);
+            entity.Property(admin => admin.AvatarUrl)
+                .HasColumnName("avatar_url").HasMaxLength(1000);
+            entity.Property(admin => admin.Bio)
+                .HasColumnName("bio").HasMaxLength(400);
+            entity.Property(admin => admin.AffiliateOrderRouting)
+                .HasColumnName("affiliate_order_routing").HasMaxLength(20)
+                .HasDefaultValue(AffiliateOrderRoutings.Owner).IsRequired();
+            entity.Property(admin => admin.WarningCount)
+                .HasColumnName("warning_count").HasDefaultValue(0);
+            entity.Property(admin => admin.SuspendedUntil).HasColumnName("suspended_until");
+            entity.Property(admin => admin.SuspensionReason)
+                .HasColumnName("suspension_reason").HasMaxLength(500);
             entity.Property(admin => admin.IsActive).HasColumnName("is_active");
             entity.HasIndex(admin => admin.SupabaseUserId).IsUnique();
             entity.HasIndex(admin => admin.ReferralCode)
                 .IsUnique()
                 .HasFilter("\"referral_code\" IS NOT NULL");
+            entity.HasIndex(admin => admin.Handle)
+                .IsUnique()
+                .HasFilter("\"handle\" IS NOT NULL");
+            entity.HasIndex(admin => new { admin.Role, admin.IsActive, admin.CreatedAt });
             entity.Property(admin => admin.CreatedAt)
                 .HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
+        });
+
+        modelBuilder.Entity<ProductAffiliation>(entity =>
+        {
+            entity.ToTable("product_affiliations");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Id).HasColumnName("id");
+            entity.Property(item => item.Store)
+                .HasColumnName("store").HasMaxLength(40).IsRequired();
+            entity.Property(item => item.AffiliateUserId).HasColumnName("affiliate_user_id");
+            entity.Property(item => item.ProductId)
+                .HasColumnName("product_id").HasMaxLength(100).IsRequired();
+            entity.Property(item => item.OwnerUserId).HasColumnName("owner_user_id");
+            entity.Property(item => item.Status)
+                .HasColumnName("status").HasMaxLength(20)
+                .HasDefaultValue(AffiliationStatuses.Active).IsRequired();
+            entity.Property(item => item.CreatedAt)
+                .HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.HasIndex(item => new { item.AffiliateUserId, item.ProductId }).IsUnique();
+            entity.HasIndex(item => new { item.Store, item.AffiliateUserId, item.Status, item.CreatedAt });
+            entity.HasIndex(item => new { item.ProductId, item.Status });
+            entity.HasIndex(item => item.OwnerUserId);
+            entity.HasOne(item => item.AffiliateUser)
+                .WithMany(admin => admin.Affiliations)
+                .HasForeignKey(item => item.AffiliateUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(item => item.Product)
+                .WithMany(product => product.Affiliations)
+                .HasForeignKey(item => item.ProductId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(item => item.OwnerUser)
+                .WithMany()
+                .HasForeignKey(item => item.OwnerUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<UserNotification>(entity =>
+        {
+            entity.ToTable("user_notifications");
+            entity.HasKey(item => item.Id);
+            entity.Property(item => item.Id).HasColumnName("id");
+            entity.Property(item => item.RecipientAdminUserId).HasColumnName("recipient_admin_user_id");
+            entity.Property(item => item.Store)
+                .HasColumnName("store").HasMaxLength(40).IsRequired();
+            entity.Property(item => item.Type)
+                .HasColumnName("type").HasMaxLength(50).IsRequired();
+            entity.Property(item => item.Title)
+                .HasColumnName("title").HasMaxLength(180).IsRequired();
+            entity.Property(item => item.Message)
+                .HasColumnName("message").HasMaxLength(1000).IsRequired();
+            entity.Property(item => item.EntityType)
+                .HasColumnName("entity_type").HasMaxLength(40);
+            entity.Property(item => item.EntityId)
+                .HasColumnName("entity_id").HasMaxLength(100);
+            entity.Property(item => item.MetadataJson)
+                .HasColumnName("metadata_json").HasColumnType("jsonb");
+            entity.Property(item => item.IsRead)
+                .HasColumnName("is_read").HasDefaultValue(false);
+            entity.Property(item => item.ReadAt).HasColumnName("read_at");
+            entity.Property(item => item.CreatedAt)
+                .HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.HasIndex(item => new { item.RecipientAdminUserId, item.IsRead, item.CreatedAt });
+            entity.HasIndex(item => new { item.RecipientAdminUserId, item.CreatedAt });
+            entity.HasOne(item => item.RecipientAdminUser)
+                .WithMany(admin => admin.Notifications)
+                .HasForeignKey(item => item.RecipientAdminUserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<CustomerOrder>(entity =>
@@ -156,6 +275,18 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
                 .HasColumnName("referral_code").HasMaxLength(40);
             entity.Property(order => order.ReferredByAdminUserId)
                 .HasColumnName("referred_by_admin_user_id");
+            entity.Property(order => order.OwnerAdminUserId)
+                .HasColumnName("owner_admin_user_id");
+            entity.Property(order => order.AffiliateHandle)
+                .HasColumnName("affiliate_handle").HasMaxLength(60);
+            entity.Property(order => order.WhatsAppRouting)
+                .HasColumnName("whatsapp_routing").HasMaxLength(20);
+            entity.Property(order => order.WhatsAppRecipientPhone)
+                .HasColumnName("whatsapp_recipient_phone").HasMaxLength(20);
+            entity.Property(order => order.WhatsAppRecipientName)
+                .HasColumnName("whatsapp_recipient_name").HasMaxLength(100);
+            entity.Property(order => order.TotalAffiliateCommissionUsd)
+                .HasColumnName("total_affiliate_commission_usd").HasPrecision(12, 2);
             entity.Property(order => order.CancellationReason)
                 .HasColumnName("cancellation_reason").HasMaxLength(40);
             entity.Property(order => order.CancellationNote)
@@ -164,6 +295,7 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
             entity.HasIndex(order => new { order.Store, order.CreatedAt, order.Id });
             entity.HasIndex(order => new { order.Store, order.ClosedAt });
             entity.HasIndex(order => order.ReferredByAdminUserId);
+            entity.HasIndex(order => order.OwnerAdminUserId);
             entity.HasOne(order => order.ClosedByAdminUser)
                 .WithMany(admin => admin.ClosedOrders)
                 .HasForeignKey(order => order.ClosedByAdminUserId)
@@ -171,6 +303,10 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
             entity.HasOne(order => order.ReferredByAdminUser)
                 .WithMany(admin => admin.ReferredOrders)
                 .HasForeignKey(order => order.ReferredByAdminUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(order => order.OwnerAdminUser)
+                .WithMany(admin => admin.OwnedOrders)
+                .HasForeignKey(order => order.OwnerAdminUserId)
                 .OnDelete(DeleteBehavior.SetNull);
         });
 
@@ -192,11 +328,21 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
             entity.Property(line => line.OriginalQuantity).HasColumnName("original_quantity");
             entity.Property(line => line.UnitPriceUsd).HasColumnName("unit_price_usd")
                 .HasPrecision(12, 2);
+            entity.Property(line => line.OwnerAdminUserId).HasColumnName("owner_admin_user_id");
+            entity.Property(line => line.AffiliateUserId).HasColumnName("affiliate_user_id");
+            entity.Property(line => line.AffiliateCommissionType)
+                .HasColumnName("affiliate_commission_type").HasMaxLength(16);
+            entity.Property(line => line.AffiliateCommissionValue)
+                .HasColumnName("affiliate_commission_value").HasPrecision(10, 2);
+            entity.Property(line => line.AffiliateCommissionUsd)
+                .HasColumnName("affiliate_commission_usd").HasPrecision(12, 2);
             entity.Property(line => line.RemovedAt).HasColumnName("removed_at");
             entity.Property(line => line.RemovedByAdminUserId)
                 .HasColumnName("removed_by_admin_user_id");
             entity.HasIndex(line => line.OrderId);
             entity.HasIndex(line => new { line.OrderId, line.RemovedAt });
+            entity.HasIndex(line => line.OwnerAdminUserId);
+            entity.HasIndex(line => line.AffiliateUserId);
             entity.HasOne(line => line.Order)
                 .WithMany(order => order.Lines)
                 .HasForeignKey(line => line.OrderId)
@@ -204,6 +350,14 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
             entity.HasOne(line => line.RemovedByAdminUser)
                 .WithMany(admin => admin.RemovedOrderLines)
                 .HasForeignKey(line => line.RemovedByAdminUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(line => line.OwnerAdminUser)
+                .WithMany()
+                .HasForeignKey(line => line.OwnerAdminUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(line => line.AffiliateUser)
+                .WithMany()
+                .HasForeignKey(line => line.AffiliateUserId)
                 .OnDelete(DeleteBehavior.SetNull);
         });
 
@@ -264,6 +418,10 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
                 if (entry.State == EntityState.Added)
                 {
                     entry.Property("CreatedAt").CurrentValue = now;
+                    if (entry.Entity is Product product && product.BumpedAt == default)
+                    {
+                        product.BumpedAt = now;
+                    }
                 }
 
                 if (entry.State is EntityState.Added or EntityState.Modified)

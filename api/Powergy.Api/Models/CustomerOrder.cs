@@ -23,6 +23,13 @@ public sealed class CustomerOrder
     public string? ReferralCode { get; set; }
     public Guid? ReferredByAdminUserId { get; set; }
     public AdminUser? ReferredByAdminUser { get; set; }
+    public Guid? OwnerAdminUserId { get; set; }
+    public AdminUser? OwnerAdminUser { get; set; }
+    public string? AffiliateHandle { get; set; }
+    public string? WhatsAppRouting { get; set; }
+    public string? WhatsAppRecipientPhone { get; set; }
+    public string? WhatsAppRecipientName { get; set; }
+    public decimal? TotalAffiliateCommissionUsd { get; set; }
     public string? CancellationReason { get; set; }
     public string? CancellationNote { get; set; }
     public ICollection<CustomerOrderLine> Lines { get; set; } = new List<CustomerOrderLine>();

@@ -12,6 +12,9 @@ public static class StoreKeys
     /// <summary>Tienda del catálogo original de energía solar.</summary>
     public const string Powergy = "powergy";
 
+    /// <summary>Tienda marketplace multi-vendedor de Deve.</summary>
+    public const string Deve = "deve";
+
     /// <summary>Tienda aplicada cuando la petición no indica ninguna.</summary>
     public const string Default = Powergy;
 

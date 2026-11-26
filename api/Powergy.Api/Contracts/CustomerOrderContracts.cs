@@ -13,9 +13,13 @@ public sealed record CreateCustomerOrderRequest
     [StringLength(40, MinimumLength = 2)]
     public string? Store { get; init; }
 
-    /// <summary>Código del enlace compartido del administrador que refirió la compra.</summary>
+    /// <summary>Código del enlace compartido del administrador que refirió la compra (legacy).</summary>
     [StringLength(40)]
     public string? ReferralCode { get; init; }
+
+    /// <summary>Handle público del afiliado (?aff=handle) que promovió los productos elegibles.</summary>
+    [StringLength(60)]
+    public string? AffiliateHandle { get; init; }
 
     [Required, MinLength(1), MaxLength(20)]
     public required IReadOnlyList<CustomerOrderLineRequest> Items { get; init; }
@@ -78,9 +82,13 @@ public sealed record CustomerOrderQueryRequest
     [StringLength(120)]
     public string? Q { get; init; }
 
-    /// <summary>Filtro de origen: "any" (con enlace), "none" (directa) o código (?v=).</summary>
-    [StringLength(40)]
+    /// <summary>Filtro de origen: "any" (con enlace), "none" (directa) o código/handle.</summary>
+    [StringLength(60)]
     public string? Referral { get; init; }
+
+    /// <summary>Filtro por rol en marketplace: "all" | "owner" | "affiliate".</summary>
+    [StringLength(20)]
+    public string? Scope { get; init; }
 
     /// <summary>Filtra solicitudes con o sin productos pendientes de precio.</summary>
     public bool? HasUnpriced { get; init; }
@@ -101,6 +109,10 @@ public sealed record CustomerOrderMetricsRequest
     [StringLength(40, MinimumLength = 2)]
     public string? Store { get; init; }
 
+    /// <summary>Filtro por rol en marketplace: "all" | "owner" | "affiliate".</summary>
+    [StringLength(20)]
+    public string? Scope { get; init; }
+
     public DateTimeOffset? From { get; init; }
     public DateTimeOffset? To { get; init; }
 }
@@ -113,7 +125,14 @@ public sealed record CustomerOrderLineResponse(
     int Quantity,
     int OriginalQuantity,
     decimal? UnitPriceUsd,
-    decimal? LineTotalUsd);
+    decimal? LineTotalUsd,
+    Guid? OwnerAdminUserId = null,
+    string? OwnerDisplayName = null,
+    Guid? AffiliateUserId = null,
+    string? AffiliateHandle = null,
+    string? AffiliateCommissionType = null,
+    decimal? AffiliateCommissionValue = null,
+    decimal? AffiliateCommissionUsd = null);
 
 public sealed record CustomerOrderRemovedLineResponse(
     string ProductId,
@@ -148,7 +167,14 @@ public sealed record CustomerOrderResponse(
     IReadOnlyList<CustomerOrderRemovedLineResponse> RemovedItems,
     IReadOnlyList<CustomerOrderHistoryResponse> History,
     string? ReferralCode = null,
-    string? ReferredByAdminName = null);
+    string? ReferredByAdminName = null,
+    Guid? OwnerAdminUserId = null,
+    string? OwnerDisplayName = null,
+    string? AffiliateHandle = null,
+    string? WhatsAppRouting = null,
+    string? WhatsAppRecipientPhone = null,
+    string? WhatsAppRecipientName = null,
+    decimal? TotalAffiliateCommissionUsd = null);
 
 public sealed record CustomerOrderListItemResponse(
     Guid Id,
@@ -165,7 +191,14 @@ public sealed record CustomerOrderListItemResponse(
     bool HasUnpricedItems,
     IReadOnlyList<CustomerOrderLineResponse> Items,
     string? ReferralCode = null,
-    string? ReferredByAdminName = null);
+    string? ReferredByAdminName = null,
+    Guid? OwnerAdminUserId = null,
+    string? OwnerDisplayName = null,
+    string? AffiliateHandle = null,
+    string? WhatsAppRouting = null,
+    string? WhatsAppRecipientPhone = null,
+    string? WhatsAppRecipientName = null,
+    decimal? TotalAffiliateCommissionUsd = null);
 
 public sealed record CustomerOrderMetricsResponse(
     DateTimeOffset From,
@@ -180,7 +213,9 @@ public sealed record CustomerOrderMetricsResponse(
     decimal? CancelledEstimatedValueUsd,
     int ClosedWithoutPriceRequests,
     decimal? CloseRate,
-    int ClosedDuringPeriod);
+    int ClosedDuringPeriod,
+    decimal? TotalAffiliateCommissionUsd = null,
+    decimal? ClosedAffiliateCommissionUsd = null);
 
 public static class CustomerOrderMappings
 {
@@ -190,6 +225,36 @@ public static class CustomerOrderMappings
     public static bool HasUnpricedItems(CustomerOrder order) =>
         order.Lines.Any(line => line.RemovedAt is null && IsUnpriced(line.UnitPriceUsd));
 
+    public static decimal? ComputeLineCommissionUsd(
+        string? commissionType,
+        decimal? commissionValue,
+        decimal? unitPriceUsd,
+        int quantity)
+    {
+        if (commissionValue is null or <= 0m || quantity <= 0)
+        {
+            return null;
+        }
+
+        return commissionType switch
+        {
+            AffiliateCommissionTypes.FixedUsd =>
+                Math.Round(commissionValue.Value * quantity, 2, MidpointRounding.AwayFromZero),
+            AffiliateCommissionTypes.Percent when unitPriceUsd is > 0m =>
+                Math.Round(unitPriceUsd.Value * quantity * commissionValue.Value / 100m, 2, MidpointRounding.AwayFromZero),
+            _ => null
+        };
+    }
+
+    public static decimal? ComputeOrderTotalCommissionUsd(IEnumerable<CustomerOrderLine> activeLines)
+    {
+        var values = activeLines
+            .Where(line => line.RemovedAt is null && line.AffiliateCommissionUsd.HasValue)
+            .Select(line => line.AffiliateCommissionUsd!.Value)
+            .ToArray();
+        return values.Length == 0 ? null : values.Sum();
+    }
+
     public static CustomerOrderLineResponse ToResponse(CustomerOrderLine line) => new(
         line.ProductId,
         line.ProductName,
@@ -198,7 +263,14 @@ public static class CustomerOrderMappings
         line.Quantity,
         CantidadOriginal(line),
         line.UnitPriceUsd,
-        line.UnitPriceUsd * line.Quantity);
+        line.UnitPriceUsd * line.Quantity,
+        line.OwnerAdminUserId,
+        line.OwnerAdminUser is null ? null : SellerMappings.DisplayLabel(line.OwnerAdminUser),
+        line.AffiliateUserId,
+        line.AffiliateUser?.Handle,
+        line.AffiliateCommissionType,
+        line.AffiliateCommissionValue,
+        line.AffiliateCommissionUsd);
 
     public static CustomerOrderRemovedLineResponse ToRemovedResponse(CustomerOrderLine line) => new(
         line.ProductId,
@@ -242,10 +314,17 @@ public static class CustomerOrderMappings
                 history.Status,
                 history.ChangedByAdminUserId,
                 Utc(history.ChangedAt))).ToArray(),
-        order.ReferralCode,
+        order.ReferralCode ?? order.AffiliateHandle,
         order.ReferredByAdminUser is null
             ? null
-            : SellerMappings.DisplayLabel(order.ReferredByAdminUser));
+            : SellerMappings.DisplayLabel(order.ReferredByAdminUser),
+        order.OwnerAdminUserId,
+        order.OwnerAdminUser is null ? null : SellerMappings.DisplayLabel(order.OwnerAdminUser),
+        order.AffiliateHandle,
+        order.WhatsAppRouting,
+        order.WhatsAppRecipientPhone,
+        order.WhatsAppRecipientName,
+        order.TotalAffiliateCommissionUsd);
 
     public static CustomerOrderListItemResponse ToListItem(CustomerOrder order)
     {
@@ -264,10 +343,17 @@ public static class CustomerOrderMappings
             order.CancellationReason,
             activas.Any(line => IsUnpriced(line.UnitPriceUsd)),
             activas.OrderBy(line => line.ProductName).Select(ToResponse).ToArray(),
-            order.ReferralCode,
+            order.ReferralCode ?? order.AffiliateHandle,
             order.ReferredByAdminUser is null
                 ? null
-                : SellerMappings.DisplayLabel(order.ReferredByAdminUser));
+                : SellerMappings.DisplayLabel(order.ReferredByAdminUser),
+            order.OwnerAdminUserId,
+            order.OwnerAdminUser is null ? null : SellerMappings.DisplayLabel(order.OwnerAdminUser),
+            order.AffiliateHandle,
+            order.WhatsAppRouting,
+            order.WhatsAppRecipientPhone,
+            order.WhatsAppRecipientName,
+            order.TotalAffiliateCommissionUsd);
     }
 
     public static string Reference(CustomerOrder order) =>
@@ -276,7 +362,7 @@ public static class CustomerOrderMappings
     public static string Reference(Guid id, string store) =>
         $"{StorePrefix(store)}-{id.ToString("N")[..8].ToUpperInvariant()}";
 
-    /// <summary>Prefijo por tienda: POWERGY → PG, nova-moda → NM.</summary>
+    /// <summary>Prefijo por tienda: POWERGY → PG, nova-moda → NM, deve → DE.</summary>
     private static string StorePrefix(string store)
     {
         if (StoreKeys.Powergy.Equals(store, StringComparison.OrdinalIgnoreCase))

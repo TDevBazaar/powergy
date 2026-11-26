@@ -45,4 +45,8 @@ public interface IProductService
         CancellationToken cancellationToken);
 
     Task DeactivateAsync(string id, string? store, CancellationToken cancellationToken);
+
+    Task<RenewProductsResponse> RenewAsync(
+        RenewProductsRequest request,
+        CancellationToken cancellationToken);
 }

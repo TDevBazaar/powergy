@@ -6,7 +6,7 @@ using Powergy.Api.Services;
 
 namespace Powergy.Api.Controllers;
 
-/// <summary>Reads and administers solar-energy catalog products.</summary>
+/// <summary>Reads and administers catalog products.</summary>
 [ApiController]
 [Route("api/products")]
 [Produces("application/json")]
@@ -104,9 +104,9 @@ public sealed class ProductsController(IProductService products) : ControllerBas
         return Ok(product);
     }
 
-    /// <summary>Returns a filtered page of products, including inactive records when requested.</summary>
+    /// <summary>Returns a filtered page of products scoped to the authenticated seller or full store for admin.</summary>
     [HttpGet("admin")]
-    [Authorize(Policy = "AdminOnly")]
+    [Authorize(Policy = "SellerOrAdmin")]
     [ProducesResponseType(typeof(PagedResponse<ProductResponse>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -118,9 +118,9 @@ public sealed class ProductsController(IProductService products) : ControllerBas
         return Ok(page);
     }
 
-    /// <summary>Creates a product in the catalog.</summary>
+    /// <summary>Creates a product owned by the signed-in seller or admin.</summary>
     [HttpPost]
-    [Authorize(Policy = "AdminOnly")]
+    [Authorize(Policy = "SellerOrAdmin")]
     [ProducesResponseType(typeof(ProductResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -134,9 +134,24 @@ public sealed class ProductsController(IProductService products) : ControllerBas
         return CreatedAtAction(nameof(GetProduct), new { slug = product.Slug }, product);
     }
 
-    /// <summary>Replaces a product's editable catalog fields.</summary>
+    /// <summary>Renews (bumps) selected or all eligible active listings once every 24 hours.</summary>
+    [HttpPost("renew")]
+    [Authorize(Policy = "SellerOrAdmin")]
+    [ProducesResponseType(typeof(RenewProductsResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<RenewProductsResponse>> RenewProducts(
+        RenewProductsRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await products.RenewAsync(request, cancellationToken);
+        return Ok(result);
+    }
+
+    /// <summary>Replaces a product's editable catalog fields (verified ownership for sellers).</summary>
     [HttpPut("{id}")]
-    [Authorize(Policy = "AdminOnly")]
+    [Authorize(Policy = "SellerOrAdmin")]
     [ProducesResponseType(typeof(ProductResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -154,7 +169,7 @@ public sealed class ProductsController(IProductService products) : ControllerBas
 
     /// <summary>Deactivates a product without permanently deleting its record.</summary>
     [HttpDelete("{id}")]
-    [Authorize(Policy = "AdminOnly")]
+    [Authorize(Policy = "SellerOrAdmin")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

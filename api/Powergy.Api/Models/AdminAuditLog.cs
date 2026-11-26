@@ -21,6 +21,7 @@ public static class AuditEntityTypes
     public const string Product = "product";
     public const string Category = "category";
     public const string AdminProfile = "admin_profile";
+    public const string Seller = "seller";
 }
 
 public static class AuditActions
@@ -28,4 +29,6 @@ public static class AuditActions
     public const string Create = "create";
     public const string Update = "update";
     public const string Deactivate = "deactivate";
+    public const string Renew = "renew";
+    public const string Moderate = "moderate";
 }

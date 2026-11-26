@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Powergy.Api.Contracts;
 using Powergy.Api.Models;
 
@@ -6,12 +5,19 @@ namespace Powergy.Api.Specifications;
 
 public sealed class ProductCatalogSpecification : Specification<Product>
 {
-    public ProductCatalogSpecification(ProductQueryRequest request, bool admin, string store)
+    public ProductCatalogSpecification(
+        ProductQueryRequest request,
+        bool admin,
+        string store,
+        Guid? enforcedOwnerId = null)
         : this(
             request.Category,
             request.Categories,
             request.OnSale,
             request.Featured,
+            request.AllowAffiliates,
+            request.OwnerHandle,
+            enforcedOwnerId ?? (admin ? request.OwnerId : null),
             request.MaxPrice,
             request.IncludeInactive,
             admin ? request.IsActive : null,
@@ -27,6 +33,9 @@ public sealed class ProductCatalogSpecification : Specification<Product>
             request.Categories,
             request.OnSale,
             request.Featured,
+            request.AllowAffiliates,
+            request.OwnerHandle,
+            ownerId: null,
             request.MaxPrice,
             includeInactive: false,
             isActive: null,
@@ -41,6 +50,9 @@ public sealed class ProductCatalogSpecification : Specification<Product>
         string? categories,
         bool? onSale,
         bool? featured,
+        bool? allowAffiliates,
+        string? ownerHandle,
+        Guid? ownerId,
         decimal? maxPrice,
         bool includeInactive,
         bool? isActive,
@@ -49,11 +61,13 @@ public sealed class ProductCatalogSpecification : Specification<Product>
         string store)
     {
         AddInclude(product => product.Category);
+        AddInclude(product => product.OwnerAdminUser!);
 
         var categorySlugs = ParseCategories(category, categories);
         var hasCategories = categorySlugs.Length > 0;
         var hasMaxPrice = maxPrice.HasValue && maxPrice.Value > 0;
         var maxPriceValue = maxPrice ?? 0m;
+        var cleanOwnerHandle = SellerMappings.NormalizeHandleOrNull(ownerHandle);
 
         Criteria = product =>
             product.Store == store
@@ -61,10 +75,16 @@ public sealed class ProductCatalogSpecification : Specification<Product>
                 ? (isActive.HasValue
                     ? product.IsActive == isActive.Value
                     : (includeInactive || product.IsActive))
-                : product.IsActive && product.Category.IsActive)
+                : product.IsActive
+                    && product.Category.IsActive
+                    && (product.OwnerAdminUserId == null || product.OwnerAdminUser!.IsActive))
             && (!hasCategories || categorySlugs.Contains(product.Category.Slug))
             && (!onSale.HasValue || product.OnSale == onSale.Value)
             && (!featured.HasValue || product.TopRank.HasValue == featured.Value)
+            && (!allowAffiliates.HasValue || product.AllowAffiliates == allowAffiliates.Value)
+            && (cleanOwnerHandle == null
+                || (product.OwnerAdminUser != null && product.OwnerAdminUser.Handle == cleanOwnerHandle))
+            && (!ownerId.HasValue || product.OwnerAdminUserId == ownerId.Value)
             && (!hasPrice.HasValue
                 || (hasPrice.Value
                     ? (product.PriceUsd.HasValue && product.PriceUsd.Value > 0)
@@ -112,11 +132,13 @@ public sealed class ActiveProductBySlugSpecification : Specification<Product>
     public ActiveProductBySlugSpecification(string slug, string store)
     {
         AddInclude(product => product.Category);
+        AddInclude(product => product.OwnerAdminUser!);
         Criteria = product =>
             product.Slug == slug
             && product.Store == store
             && product.IsActive
-            && product.Category.IsActive;
+            && product.Category.IsActive
+            && (product.OwnerAdminUserId == null || product.OwnerAdminUser!.IsActive);
     }
 }
 
@@ -125,11 +147,13 @@ public sealed class ActiveProductByIdSpecification : Specification<Product>
     public ActiveProductByIdSpecification(string id, string store)
     {
         AddInclude(product => product.Category);
+        AddInclude(product => product.OwnerAdminUser!);
         Criteria = product =>
             product.Id == id
             && product.Store == store
             && product.IsActive
-            && product.Category.IsActive;
+            && product.Category.IsActive
+            && (product.OwnerAdminUserId == null || product.OwnerAdminUser!.IsActive);
     }
 }
 
@@ -138,10 +162,12 @@ public sealed class ActiveProductsByIdsSpecification : Specification<Product>
     public ActiveProductsByIdsSpecification(IReadOnlyCollection<string> ids, string store)
     {
         AddInclude(product => product.Category);
+        AddInclude(product => product.OwnerAdminUser!);
         Criteria = product =>
             ids.Contains(product.Id)
             && product.Store == store
             && product.IsActive
-            && product.Category.IsActive;
+            && product.Category.IsActive
+            && (product.OwnerAdminUserId == null || product.OwnerAdminUser!.IsActive);
     }
 }

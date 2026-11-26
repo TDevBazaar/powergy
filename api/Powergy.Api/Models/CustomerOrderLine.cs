@@ -16,6 +16,14 @@ public sealed class CustomerOrderLine
 
     public decimal? UnitPriceUsd { get; set; }
 
+    public Guid? OwnerAdminUserId { get; set; }
+    public AdminUser? OwnerAdminUser { get; set; }
+    public Guid? AffiliateUserId { get; set; }
+    public AdminUser? AffiliateUser { get; set; }
+    public string? AffiliateCommissionType { get; set; }
+    public decimal? AffiliateCommissionValue { get; set; }
+    public decimal? AffiliateCommissionUsd { get; set; }
+
     /// <summary>Fecha en que un administrador quitó el producto de la solicitud.</summary>
     public DateTime? RemovedAt { get; set; }
 

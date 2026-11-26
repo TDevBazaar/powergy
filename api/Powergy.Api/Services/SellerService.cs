@@ -25,7 +25,7 @@ public sealed class SellerService(
             .AsNoTracking()
             .FirstOrDefaultAsync(
                 admin => admin.IsActive
-                    && admin.Role == "admin"
+                    && admin.Role == UserRoles.Admin
                     && admin.ReferralCode == cleanCode
                     && admin.WhatsAppPhone != null
                     && admin.WhatsAppPhone != "",
@@ -42,16 +42,237 @@ public sealed class SellerService(
             seller.WhatsAppPhone!);
     }
 
+    public async Task<PublicSellerProfileResponse?> GetPublicProfileByHandleAsync(
+        string handle,
+        string? store,
+        CancellationToken cancellationToken)
+    {
+        var cleanHandle = SellerMappings.NormalizeHandleOrNull(handle);
+        if (cleanHandle is null || !SellerMappings.IsValidHandle(cleanHandle))
+        {
+            return null;
+        }
+
+        var resolvedStore = StoreKeys.Resolve(store ?? StoreKeys.Deve);
+        var seller = await db.AdminUsers
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                admin => admin.IsActive
+                    && admin.Handle == cleanHandle
+                    && (admin.Role == UserRoles.Admin || admin.AllowedStore == resolvedStore),
+                cancellationToken);
+
+        if (seller is null)
+        {
+            return null;
+        }
+
+        var activeProductCount = await db.Products
+            .AsNoTracking()
+            .CountAsync(
+                product => product.Store == resolvedStore
+                    && product.OwnerAdminUserId == seller.Id
+                    && product.IsActive
+                    && product.Category.IsActive,
+                cancellationToken);
+
+        var affiliateEligibleCount = await db.Products
+            .AsNoTracking()
+            .CountAsync(
+                product => product.Store == resolvedStore
+                    && product.OwnerAdminUserId == seller.Id
+                    && product.IsActive
+                    && product.Category.IsActive
+                    && product.AllowAffiliates,
+                cancellationToken);
+
+        var affiliatedShowcaseCount = await db.ProductAffiliations
+            .AsNoTracking()
+            .CountAsync(
+                aff => aff.Store == resolvedStore
+                    && aff.AffiliateUserId == seller.Id
+                    && aff.Status == AffiliationStatuses.Active
+                    && aff.Product.IsActive
+                    && aff.Product.Category.IsActive
+                    && aff.Product.AllowAffiliates
+                    && (aff.Product.OwnerAdminUserId == null || aff.Product.OwnerAdminUser!.IsActive),
+                cancellationToken);
+
+        return new PublicSellerProfileResponse(
+            seller.Id,
+            seller.Handle!,
+            SellerMappings.DisplayLabel(seller),
+            seller.AvatarUrl,
+            seller.Bio,
+            seller.WhatsAppPhone,
+            AffiliateOrderRoutings.NormalizeOrDefault(seller.AffiliateOrderRouting),
+            activeProductCount,
+            affiliateEligibleCount,
+            affiliatedShowcaseCount,
+            new DateTimeOffset(DateTime.SpecifyKind(seller.CreatedAt, DateTimeKind.Utc)));
+    }
+
+    public async Task<IReadOnlyList<PublicSellerDirectoryItemResponse>> GetPublicDirectoryAsync(
+        string? store,
+        CancellationToken cancellationToken)
+    {
+        var resolvedStore = StoreKeys.Resolve(store ?? StoreKeys.Deve);
+        var rows = await db.AdminUsers
+            .AsNoTracking()
+            .Where(admin => admin.IsActive
+                && admin.Handle != null
+                && (admin.Role == UserRoles.Admin || admin.AllowedStore == resolvedStore))
+            .Select(admin => new
+            {
+                Handle = admin.Handle!,
+                admin.DisplayName,
+                admin.Email,
+                admin.AvatarUrl,
+                ActiveProductCount = admin.OwnedProducts.Count(product =>
+                    product.Store == resolvedStore
+                    && product.IsActive
+                    && product.Category.IsActive),
+                LastBumpedAt = admin.OwnedProducts
+                    .Where(product => product.Store == resolvedStore && product.IsActive && product.Category.IsActive)
+                    .Max(product => (DateTime?)product.BumpedAt)
+            })
+            .Where(item => item.ActiveProductCount > 0)
+            .OrderByDescending(item => item.LastBumpedAt)
+            .Take(200)
+            .ToListAsync(cancellationToken);
+
+        return rows.Select(item => new PublicSellerDirectoryItemResponse(
+            item.Handle,
+            !string.IsNullOrWhiteSpace(item.DisplayName)
+                ? item.DisplayName.Trim()
+                : $"@{item.Handle}",
+            item.AvatarUrl,
+            item.ActiveProductCount,
+            item.LastBumpedAt is null
+                ? null
+                : new DateTimeOffset(DateTime.SpecifyKind(item.LastBumpedAt.Value, DateTimeKind.Utc))))
+            .ToArray();
+    }
+
+    public async Task<AdminSellerProfileResponse> RegisterCurrentUserAsync(
+        Guid supabaseUserId,
+        string? email,
+        string? displayName,
+        string? avatarUrl,
+        RegisterSellerRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var existing = await db.AdminUsers
+            .FirstOrDefaultAsync(
+                item => item.SupabaseUserId == supabaseUserId,
+                cancellationToken);
+
+        var requestedName = NormalizeDisplayName(request?.DisplayName) ?? NormalizeDisplayName(displayName);
+        var requestedAvatar = NormalizeUrlOrNull(request?.AvatarUrl) ?? NormalizeUrlOrNull(avatarUrl);
+
+        if (existing is not null)
+        {
+            if (!existing.IsActive)
+            {
+                throw new ApiForbiddenException(
+                    string.IsNullOrWhiteSpace(existing.SuspensionReason)
+                        ? "Tu cuenta fue desactivada por un administrador."
+                        : $"Tu cuenta fue desactivada por un administrador: {existing.SuspensionReason}");
+            }
+
+            var updated = false;
+            if (string.IsNullOrWhiteSpace(existing.Handle))
+            {
+                existing.Handle = await GenerateUniqueHandleAsync(
+                    existing.ReferralCode ?? existing.DisplayName ?? requestedName ?? existing.Email ?? email,
+                    cancellationToken);
+                updated = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(existing.DisplayName) && !string.IsNullOrWhiteSpace(requestedName))
+            {
+                existing.DisplayName = requestedName;
+                updated = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(existing.AvatarUrl) && !string.IsNullOrWhiteSpace(requestedAvatar))
+            {
+                existing.AvatarUrl = requestedAvatar;
+                updated = true;
+            }
+
+            if (string.IsNullOrWhiteSpace(existing.Email) && !string.IsNullOrWhiteSpace(email))
+            {
+                existing.Email = email.Trim();
+                updated = true;
+            }
+
+            if (updated)
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            return ToAdminProfile(existing);
+        }
+
+        // Las cuentas auto-registradas vía Google quedan estrictamente aisladas a Deve Tienda.
+        var handle = await GenerateUniqueHandleAsync(requestedName ?? email, cancellationToken);
+        var seller = new AdminUser
+        {
+            Id = Guid.NewGuid(),
+            SupabaseUserId = supabaseUserId,
+            Email = email?.Trim(),
+            DisplayName = requestedName,
+            Handle = handle,
+            AvatarUrl = requestedAvatar,
+            Role = UserRoles.Seller,
+            AllowedStore = StoreKeys.Deve,
+            AffiliateOrderRouting = AffiliateOrderRoutings.Owner,
+            IsActive = true,
+            CreatedAt = DateTime.UtcNow
+        };
+
+        db.AdminUsers.Add(seller);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (IsSupabaseUserConflict(exception))
+        {
+            db.ChangeTracker.Clear();
+            var concurrent = await db.AdminUsers
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    item => item.SupabaseUserId == supabaseUserId,
+                    cancellationToken);
+            if (concurrent is not null)
+            {
+                return ToAdminProfile(concurrent);
+            }
+
+            throw;
+        }
+
+        return ToAdminProfile(seller);
+    }
+
     public async Task<AdminSellerProfileResponse> GetAdminProfileAsync(
         Guid adminUserId,
         CancellationToken cancellationToken)
     {
         var admin = await db.AdminUsers
-            .AsNoTracking()
             .FirstOrDefaultAsync(
                 item => item.Id == adminUserId && item.IsActive,
                 cancellationToken)
-            ?? throw new ApiNotFoundException("No se encontró el perfil del administrador.");
+            ?? throw new ApiNotFoundException("No se encontró el perfil del usuario.");
+
+        if (string.IsNullOrWhiteSpace(admin.Handle))
+        {
+            admin.Handle = await GenerateUniqueHandleAsync(
+                admin.ReferralCode ?? admin.DisplayName ?? admin.Email,
+                cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
+        }
 
         return ToAdminProfile(admin);
     }
@@ -65,28 +286,59 @@ public sealed class SellerService(
             .FirstOrDefaultAsync(
                 item => item.Id == adminUserId && item.IsActive,
                 cancellationToken)
-            ?? throw new ApiNotFoundException("No se encontró el perfil del administrador.");
+            ?? throw new ApiNotFoundException("No se encontró el perfil del usuario.");
 
         var displayName = NormalizeDisplayName(request.DisplayName);
         var referralCode = SellerMappings.NormalizeCodeOrNull(request.ReferralCode);
         var whatsAppPhone = NormalizeWhatsAppPhone(request.WhatsAppPhone);
+        var bio = NormalizeBio(request.Bio);
+        var avatarUrl = request.AvatarUrl is null
+            ? admin.AvatarUrl
+            : NormalizeUrlOrNull(request.AvatarUrl);
 
-        if (referralCode is not null && !SellerMappings.IsValidCode(referralCode))
+        var handle = request.Handle is not null
+            ? SellerMappings.NormalizeHandleOrNull(request.Handle)
+            : admin.Handle;
+
+        if (string.IsNullOrWhiteSpace(handle))
+        {
+            handle = await GenerateUniqueHandleAsync(
+                referralCode ?? displayName ?? admin.Email,
+                cancellationToken);
+        }
+        else if (!SellerMappings.IsValidHandle(handle))
         {
             throw new ApiValidationException(
-                "El código de enlace debe tener entre 2 y 40 caracteres (letras minúsculas, números, guion o guion bajo, empezando por letra o número).");
+                "El @usuario debe tener entre 3 y 50 caracteres (letras minúsculas, números, guion o guion bajo, sin doble guion).");
         }
 
-        if (referralCode is not null && whatsAppPhone is null)
+        var routing = string.IsNullOrWhiteSpace(request.AffiliateOrderRouting)
+            ? AffiliateOrderRoutings.NormalizeOrDefault(admin.AffiliateOrderRouting)
+            : request.AffiliateOrderRouting.Trim().ToLowerInvariant();
+        if (!AffiliateOrderRoutings.IsValid(routing))
         {
             throw new ApiValidationException(
-                "Ingresa tu número de WhatsApp para activar tu enlace personalizado.");
+                "El enrutamiento de WhatsApp para afiliados debe ser 'owner' o 'affiliate'.");
         }
 
-        if (whatsAppPhone is not null && referralCode is null)
+        if (admin.Role != UserRoles.Admin)
         {
-            throw new ApiValidationException(
-                "Define un código corto para tu enlace junto con tu número de WhatsApp.");
+            // Los sellers no usan el código legacy global de administrador; usan su @handle público.
+            referralCode = admin.ReferralCode;
+        }
+        else
+        {
+            if (referralCode is not null && !SellerMappings.IsValidCode(referralCode))
+            {
+                throw new ApiValidationException(
+                    "El código de enlace debe tener entre 2 y 40 caracteres (letras minúsculas, números, guion o guion bajo, empezando por letra o número).");
+            }
+
+            if (referralCode is not null && whatsAppPhone is null)
+            {
+                throw new ApiValidationException(
+                    "Ingresa tu número de WhatsApp para activar tu enlace personalizado.");
+            }
         }
 
         if (referralCode is not null
@@ -98,16 +350,32 @@ public sealed class SellerService(
                 "Ese código de enlace ya está en uso por otro administrador.");
         }
 
+        if (await db.AdminUsers.AnyAsync(
+                other => other.Id != adminUserId && other.Handle == handle,
+                cancellationToken))
+        {
+            throw new ApiConflictException(
+                "Ese @usuario ya está ocupado. Prueba con otro.");
+        }
+
         var anterior = new
         {
             admin.DisplayName,
             admin.ReferralCode,
-            admin.WhatsAppPhone
+            admin.Handle,
+            admin.Bio,
+            admin.AvatarUrl,
+            admin.WhatsAppPhone,
+            admin.AffiliateOrderRouting
         };
 
         admin.DisplayName = displayName;
         admin.ReferralCode = referralCode;
+        admin.Handle = handle;
+        admin.Bio = bio;
+        admin.AvatarUrl = avatarUrl;
         admin.WhatsAppPhone = whatsAppPhone;
+        admin.AffiliateOrderRouting = routing;
 
         try
         {
@@ -119,11 +387,20 @@ public sealed class SellerService(
             throw new ApiConflictException(
                 "Ese código de enlace ya está en uso por otro administrador.");
         }
+        catch (DbUpdateException exception)
+            when (IsHandleConflict(exception))
+        {
+            throw new ApiConflictException(
+                "Ese @usuario ya está ocupado. Prueba con otro.");
+        }
 
         var cambios = new AuditChangeSet()
             .Add("displayName", anterior.DisplayName, admin.DisplayName)
             .Add("referralCode", anterior.ReferralCode, admin.ReferralCode)
+            .Add("handle", anterior.Handle, admin.Handle)
+            .Add("bio", anterior.Bio, admin.Bio)
             .Add("whatsappPhone", anterior.WhatsAppPhone, admin.WhatsAppPhone)
+            .Add("affiliateOrderRouting", anterior.AffiliateOrderRouting, admin.AffiliateOrderRouting)
             .Build();
 
         if (cambios.Count > 0)
@@ -137,6 +414,38 @@ public sealed class SellerService(
         }
 
         return ToAdminProfile(admin);
+    }
+
+    private async Task<string> GenerateUniqueHandleAsync(
+        string? seed,
+        CancellationToken cancellationToken)
+    {
+        var raw = seed;
+        if (!string.IsNullOrWhiteSpace(raw) && raw.Contains('@'))
+        {
+            raw = raw[..raw.IndexOf('@')];
+        }
+
+        var baseSlug = SellerMappings.SlugifyHandle(raw);
+        var candidate = baseSlug;
+        for (var attempt = 1; attempt <= 20; attempt++)
+        {
+            var exists = await db.AdminUsers
+                .AsNoTracking()
+                .AnyAsync(user => user.Handle == candidate, cancellationToken);
+            if (!exists)
+            {
+                return candidate;
+            }
+
+            var suffix = attempt <= 5
+                ? (attempt + 1).ToString()
+                : Guid.NewGuid().ToString("N")[..4];
+            var maxBase = Math.Min(baseSlug.Length, 44);
+            candidate = $"{baseSlug[..maxBase].TrimEnd('-')}-{suffix}";
+        }
+
+        return $"vendedor-{Guid.NewGuid().ToString("N")[..8]}";
     }
 
     private static string? NormalizeDisplayName(string? raw)
@@ -153,6 +462,41 @@ public sealed class SellerService(
         }
 
         return clean;
+    }
+
+    private static string? NormalizeBio(string? raw)
+    {
+        var clean = raw?.Trim();
+        if (string.IsNullOrEmpty(clean))
+        {
+            return null;
+        }
+
+        if (clean.Length > 400)
+        {
+            throw new ApiValidationException("La descripción del perfil no puede superar los 400 caracteres.");
+        }
+
+        return clean;
+    }
+
+    private static string? NormalizeUrlOrNull(string? raw)
+    {
+        var clean = raw?.Trim();
+        if (string.IsNullOrEmpty(clean))
+        {
+            return null;
+        }
+
+        if (clean.Length > 1000)
+        {
+            throw new ApiValidationException("La URL de la imagen de perfil es demasiado larga.");
+        }
+
+        return Uri.TryCreate(clean, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
+            ? clean
+            : null;
     }
 
     private static string? NormalizeWhatsAppPhone(string? raw)
@@ -177,17 +521,51 @@ public sealed class SellerService(
         return digits;
     }
 
-    private static AdminSellerProfileResponse ToAdminProfile(AdminUser admin) => new(
-        admin.Id,
-        admin.Email,
-        admin.DisplayName,
-        admin.ReferralCode,
-        admin.WhatsAppPhone);
+    private static AdminSellerProfileResponse ToAdminProfile(AdminUser admin)
+    {
+        var suspendedUntil = admin.SuspendedUntil is null
+            ? (DateTimeOffset?)null
+            : new DateTimeOffset(DateTime.SpecifyKind(admin.SuspendedUntil.Value, DateTimeKind.Utc));
+        var isSuspended = !admin.IsActive
+            || (admin.SuspendedUntil.HasValue && admin.SuspendedUntil.Value > DateTime.UtcNow);
+
+        return new AdminSellerProfileResponse(
+            admin.Id,
+            admin.Email,
+            admin.DisplayName,
+            admin.ReferralCode,
+            admin.WhatsAppPhone,
+            admin.Role,
+            admin.AllowedStore,
+            admin.Handle,
+            admin.AvatarUrl,
+            admin.Bio,
+            AffiliateOrderRoutings.NormalizeOrDefault(admin.AffiliateOrderRouting),
+            admin.WarningCount,
+            suspendedUntil,
+            admin.SuspensionReason,
+            isSuspended,
+            admin.SupabaseUserId);
+    }
 
     private static bool IsReferralCodeConflict(DbUpdateException exception) =>
         exception.InnerException is PostgresException
         {
             SqlState: PostgresErrorCodes.UniqueViolation,
             ConstraintName: "IX_admin_users_referral_code"
+        };
+
+    private static bool IsHandleConflict(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "IX_admin_users_handle"
+        };
+
+    private static bool IsSupabaseUserConflict(DbUpdateException exception) =>
+        exception.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation,
+            ConstraintName: "IX_admin_users_supabase_user_id"
         };
 }

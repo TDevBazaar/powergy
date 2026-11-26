@@ -27,6 +27,10 @@ public sealed class ApiExceptionHandler(ILogger<ApiExceptionHandler> logger)
                 StatusCodes.Status400BadRequest,
                 "Invalid request",
                 exception.Message),
+            ApiForbiddenException => (
+                StatusCodes.Status403Forbidden,
+                "Forbidden",
+                exception.Message),
             _ => (0, string.Empty, string.Empty)
         };
 

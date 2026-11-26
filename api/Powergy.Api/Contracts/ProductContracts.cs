@@ -12,18 +12,21 @@ public static class ProductSortModes
     public const string PrecioAsc = "precio-asc";
     public const string PrecioDesc = "precio-desc";
     public const string Nuevos = "nuevos";
+    public const string Recientes = "recientes";
 
-    public static string Resolve(string? sort)
+    public static string Resolve(string? sort, string? store = null)
     {
         var value = sort?.Trim().ToLowerInvariant();
         if (string.IsNullOrEmpty(value))
         {
-            return Destacados;
+            return StoreKeys.Deve.Equals(store, StringComparison.OrdinalIgnoreCase)
+                ? Recientes
+                : Destacados;
         }
 
         return value switch
         {
-            Destacados or PrecioAsc or PrecioDesc or Nuevos => value,
+            Destacados or PrecioAsc or PrecioDesc or Nuevos or Recientes => value,
             _ => throw new ApiValidationException("El criterio de ordenación no es válido.")
         };
     }
@@ -54,11 +57,21 @@ public sealed record ProductQueryRequest
     /// <summary>Optional featured-product filter.</summary>
     public bool? Featured { get; init; }
 
+    /// <summary>Optional filter for products that allow affiliates.</summary>
+    public bool? AllowAffiliates { get; init; }
+
+    /// <summary>Optional seller public handle filter.</summary>
+    [StringLength(60)]
+    public string? OwnerHandle { get; init; }
+
+    /// <summary>Optional seller internal ID filter (admin view).</summary>
+    public Guid? OwnerId { get; init; }
+
     /// <summary>Optional maximum USD price filter (excludes unpriced products).</summary>
     [Range(typeof(decimal), "0", "9999999999.99")]
     public decimal? MaxPrice { get; init; }
 
-    /// <summary>Optional sort order: destacados, precio-asc, precio-desc, nuevos.</summary>
+    /// <summary>Optional sort order: destacados, precio-asc, precio-desc, nuevos, recientes.</summary>
     [StringLength(30)]
     public string? Sort { get; init; }
 
@@ -105,11 +118,18 @@ public sealed record ProductCursorQueryRequest
     /// <summary>Optional featured-product filter.</summary>
     public bool? Featured { get; init; }
 
+    /// <summary>Optional filter for products that allow affiliates.</summary>
+    public bool? AllowAffiliates { get; init; }
+
+    /// <summary>Optional seller public handle filter.</summary>
+    [StringLength(60)]
+    public string? OwnerHandle { get; init; }
+
     /// <summary>Optional maximum USD price filter (excludes unpriced products).</summary>
     [Range(typeof(decimal), "0", "9999999999.99")]
     public decimal? MaxPrice { get; init; }
 
-    /// <summary>Optional sort order: destacados, precio-asc, precio-desc, nuevos.</summary>
+    /// <summary>Optional sort order: destacados, precio-asc, precio-desc, nuevos, recientes.</summary>
     [StringLength(30)]
     public string? Sort { get; init; }
 
@@ -191,6 +211,17 @@ public sealed record CreateProductRequest
     /// <summary>Optional rank for bestseller placement.</summary>
     [Range(1, 100000)]
     public int? TopRank { get; init; }
+
+    /// <summary>Whether other users can affiliate and promote this product.</summary>
+    public bool AllowAffiliates { get; init; }
+
+    /// <summary>Commission mode when AllowAffiliates is true: "percent" or "fixed_usd".</summary>
+    [StringLength(16)]
+    public string? AffiliateCommissionType { get; init; }
+
+    /// <summary>Commission value (% or fixed USD per unit).</summary>
+    [Range(typeof(decimal), "0", "100000")]
+    public decimal? AffiliateCommissionValue { get; init; }
 }
 
 /// <summary>Validated payload used to replace an existing catalog product.</summary>
@@ -261,7 +292,59 @@ public sealed record UpdateProductRequest
 
     /// <summary>Whether the product is visible in the public catalog.</summary>
     public bool IsActive { get; init; } = true;
+
+    /// <summary>Whether other users can affiliate and promote this product.</summary>
+    public bool AllowAffiliates { get; init; }
+
+    /// <summary>Commission mode when AllowAffiliates is true: "percent" or "fixed_usd".</summary>
+    [StringLength(16)]
+    public string? AffiliateCommissionType { get; init; }
+
+    /// <summary>Commission value (% or fixed USD per unit).</summary>
+    [Range(typeof(decimal), "0", "100000")]
+    public decimal? AffiliateCommissionValue { get; init; }
 }
+
+/// <summary>Request to bump/renew one or all eligible listings (24h cooldown).</summary>
+public sealed record RenewProductsRequest
+{
+    [StringLength(40, MinimumLength = 2)]
+    public string? Store { get; init; }
+
+    /// <summary>"all" to renew every eligible active listing of the current seller, or "selected".</summary>
+    [Required, RegularExpression("^(all|selected)$")]
+    public string Mode { get; init; } = "selected";
+
+    [MaxLength(100)]
+    public IReadOnlyList<string>? ProductIds { get; init; }
+}
+
+public sealed record RenewedProductItemResponse(
+    string ProductId,
+    string Name,
+    DateTimeOffset BumpedAt,
+    DateTimeOffset NextRenewableAt,
+    int RenewCount);
+
+public sealed record SkippedRenewProductItemResponse(
+    string ProductId,
+    string Name,
+    string Reason,
+    DateTimeOffset? NextRenewableAt);
+
+public sealed record RenewProductsResponse(
+    IReadOnlyList<RenewedProductItemResponse> Renewed,
+    IReadOnlyList<SkippedRenewProductItemResponse> Skipped,
+    int TotalRenewed,
+    int TotalSkipped);
+
+public sealed record ProductOwnerResponse(
+    Guid Id,
+    string? Handle,
+    string DisplayName,
+    string? AvatarUrl,
+    string? WhatsAppPhone,
+    string AffiliateOrderRouting);
 
 /// <summary>Represents a product returned by the API.</summary>
 public sealed record ProductResponse(
@@ -287,33 +370,81 @@ public sealed record ProductResponse(
     bool IsActive,
     string Store,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt)
+    DateTimeOffset UpdatedAt,
+    [property: JsonPropertyName("bumped_at")] DateTimeOffset BumpedAt,
+    [property: JsonPropertyName("next_renewable_at")] DateTimeOffset NextRenewableAt,
+    [property: JsonPropertyName("can_renew")] bool CanRenew,
+    [property: JsonPropertyName("renew_count")] int RenewCount,
+    [property: JsonPropertyName("allow_affiliates")] bool AllowAffiliates,
+    [property: JsonPropertyName("affiliate_commission_type")] string? AffiliateCommissionType,
+    [property: JsonPropertyName("affiliate_commission_value")] decimal? AffiliateCommissionValue,
+    [property: JsonPropertyName("owner_admin_user_id")] Guid? OwnerAdminUserId,
+    ProductOwnerResponse? Owner,
+    [property: JsonPropertyName("moderated_at")] DateTimeOffset? ModeratedAt,
+    [property: JsonPropertyName("moderation_reason")] string? ModerationReason)
 {
+    public static readonly TimeSpan RenewalCooldown = TimeSpan.FromHours(24);
+
     /// <summary>Maps a persisted product entity to the public API contract.</summary>
-    public static ProductResponse From(Product product) => new(
-        product.Id,
-        product.Slug,
-        product.Category.Name,
-        product.CategoryId,
-        product.Subcategory,
-        product.Brand,
-        product.Model,
-        product.Name,
-        ProductPricing.GetEffectivePriceUsd(product),
-        product.PriceUsd,
-        ProductPricing.GetActiveDiscountPercent(product),
-        product.Specifications,
-        product.PrimaryImage,
-        product.OnSale,
-        product.Warranty,
-        product.Transport,
-        product.Invoice,
-        product.TopRank.HasValue,
-        product.TopRank,
-        product.IsActive,
-        product.Store,
-        new DateTimeOffset(DateTime.SpecifyKind(product.CreatedAt, DateTimeKind.Utc)),
-        new DateTimeOffset(DateTime.SpecifyKind(product.UpdatedAt, DateTimeKind.Utc)));
+    public static ProductResponse From(Product product)
+    {
+        var createdAt = new DateTimeOffset(DateTime.SpecifyKind(product.CreatedAt, DateTimeKind.Utc));
+        var updatedAt = new DateTimeOffset(DateTime.SpecifyKind(product.UpdatedAt, DateTimeKind.Utc));
+        var rawBumped = product.BumpedAt == default ? product.CreatedAt : product.BumpedAt;
+        var bumpedAt = new DateTimeOffset(DateTime.SpecifyKind(rawBumped, DateTimeKind.Utc));
+        var nextRenewableAt = bumpedAt.Add(RenewalCooldown);
+        var canRenew = product.IsActive
+            && product.ModeratedAt is null
+            && nextRenewableAt <= DateTimeOffset.UtcNow;
+
+        ProductOwnerResponse? owner = product.OwnerAdminUser is null
+            ? null
+            : new ProductOwnerResponse(
+                product.OwnerAdminUser.Id,
+                product.OwnerAdminUser.Handle,
+                SellerMappings.DisplayLabel(product.OwnerAdminUser),
+                product.OwnerAdminUser.AvatarUrl,
+                product.OwnerAdminUser.WhatsAppPhone,
+                AffiliateOrderRoutings.NormalizeOrDefault(product.OwnerAdminUser.AffiliateOrderRouting));
+
+        return new ProductResponse(
+            product.Id,
+            product.Slug,
+            product.Category.Name,
+            product.CategoryId,
+            product.Subcategory,
+            product.Brand,
+            product.Model,
+            product.Name,
+            ProductPricing.GetEffectivePriceUsd(product),
+            product.PriceUsd,
+            ProductPricing.GetActiveDiscountPercent(product),
+            product.Specifications,
+            product.PrimaryImage,
+            product.OnSale,
+            product.Warranty,
+            product.Transport,
+            product.Invoice,
+            product.TopRank.HasValue,
+            product.TopRank,
+            product.IsActive,
+            product.Store,
+            createdAt,
+            updatedAt,
+            bumpedAt,
+            nextRenewableAt,
+            canRenew,
+            product.RenewCount,
+            product.AllowAffiliates,
+            product.AllowAffiliates ? product.AffiliateCommissionType : null,
+            product.AllowAffiliates ? product.AffiliateCommissionValue : null,
+            product.OwnerAdminUserId,
+            owner,
+            product.ModeratedAt is null
+                ? null
+                : new DateTimeOffset(DateTime.SpecifyKind(product.ModeratedAt.Value, DateTimeKind.Utc)),
+            product.ModerationReason);
+    }
 }
 
 /// <summary>A page of results and its paging metadata.</summary>
