@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Powergy.Api.Contracts;
+using Powergy.Api.Models;
 using Powergy.Api.Services;
 
 namespace Powergy.Api.Controllers;
@@ -14,10 +15,22 @@ public sealed class CustomerOrdersController(ICustomerOrderService orders) : Con
     [HttpPost]
     [ProducesResponseType(typeof(CustomerOrderResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<CustomerOrderResponse>> CreateOrder(
         CreateCustomerOrderRequest request,
         CancellationToken cancellationToken)
     {
+        var store = StoreKeys.Resolve(request.Store);
+        if (store == StoreKeys.Deve && User.Identity?.IsAuthenticated != true)
+        {
+            return Unauthorized(new ProblemDetails
+            {
+                Status = StatusCodes.Status401Unauthorized,
+                Title = "Unauthorized",
+                Detail = "Inicia sesión con tu cuenta de Google para confirmar tu compra en Deve Tienda."
+            });
+        }
+
         var order = await orders.CreateAsync(request, cancellationToken);
         return Ok(order);
     }

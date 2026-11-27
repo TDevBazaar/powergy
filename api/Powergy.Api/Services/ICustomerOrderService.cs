@@ -24,6 +24,23 @@ public interface ICustomerOrderService
         CloseCustomerOrderRequest request,
         CancellationToken cancellationToken);
 
+    Task<CustomerOrderResponse> MarkCommissionPaidAsync(
+        Guid id,
+        string? store,
+        MarkCommissionPaidRequest request,
+        CancellationToken cancellationToken);
+
+    Task<CustomerOrderResponse> ConfirmCommissionPaidAsync(
+        Guid id,
+        string? store,
+        CancellationToken cancellationToken);
+
+    Task<CustomerOrderResponse> DisputeCommissionAsync(
+        Guid id,
+        string? store,
+        DisputeCommissionRequest request,
+        CancellationToken cancellationToken);
+
     Task<CustomerOrderMetricsResponse> GetMetricsAsync(
         CustomerOrderMetricsRequest request,
         CancellationToken cancellationToken);

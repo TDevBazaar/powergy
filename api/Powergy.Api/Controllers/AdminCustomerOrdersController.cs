@@ -73,4 +73,52 @@ public sealed class AdminCustomerOrdersController(
             request ?? new CloseCustomerOrderRequest(),
             cancellationToken));
     }
+
+    /// <summary>Marks an affiliate commission as paid by the product owner or superadmin.</summary>
+    [HttpPost("{id:guid}/commission/pay")]
+    [ProducesResponseType(typeof(CustomerOrderResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CustomerOrderResponse>> MarkCommissionPaid(
+        Guid id,
+        [FromQuery] string? store,
+        [FromBody] MarkCommissionPaidRequest? request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await orders.MarkCommissionPaidAsync(
+            id,
+            store,
+            request ?? new MarkCommissionPaidRequest(),
+            cancellationToken));
+    }
+
+    /// <summary>Confirms receipt of an affiliate commission by the attributed affiliate or superadmin.</summary>
+    [HttpPost("{id:guid}/commission/confirm")]
+    [ProducesResponseType(typeof(CustomerOrderResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CustomerOrderResponse>> ConfirmCommissionPaid(
+        Guid id,
+        [FromQuery] string? store,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await orders.ConfirmCommissionPaidAsync(id, store, cancellationToken));
+    }
+
+    /// <summary>Reports a commission payout issue by the attributed affiliate.</summary>
+    [HttpPost("{id:guid}/commission/dispute")]
+    [ProducesResponseType(typeof(CustomerOrderResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<CustomerOrderResponse>> DisputeCommission(
+        Guid id,
+        [FromQuery] string? store,
+        [FromBody] DisputeCommissionRequest request,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await orders.DisputeCommissionAsync(id, store, request, cancellationToken));
+    }
 }

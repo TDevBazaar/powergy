@@ -13,12 +13,16 @@ public sealed record AuthenticatedActor(
     string? AllowedStore,
     string? Handle,
     string? DisplayName,
+    string? WhatsAppPhone,
     bool IsActive,
     DateTime? SuspendedUntil,
     string? SuspensionReason)
 {
     public bool IsSuperAdmin => Role == UserRoles.Admin;
     public bool IsSeller => Role == UserRoles.Seller;
+
+    public bool HasCompleteProfile =>
+        !string.IsNullOrWhiteSpace(DisplayName) && !string.IsNullOrWhiteSpace(WhatsAppPhone);
 
     public bool IsSuspendedNow =>
         !IsActive || (SuspendedUntil.HasValue && SuspendedUntil.Value > DateTime.UtcNow);
@@ -32,6 +36,15 @@ public sealed record AuthenticatedActor(
         {
             throw new ApiForbiddenException(
                 "Tu cuenta no tiene permisos para operar en esta tienda.");
+        }
+    }
+
+    public void EnsureProfileComplete(string action = "realizar esta acción")
+    {
+        if (!HasCompleteProfile)
+        {
+            throw new ApiValidationException(
+                $"Debes completar tu nombre y tu número de WhatsApp en tu perfil antes de {action}.");
         }
     }
 
@@ -104,6 +117,7 @@ public sealed class CurrentAdminAccessor(
                     admin.AllowedStore,
                     admin.Handle,
                     admin.DisplayName,
+                    admin.WhatsAppPhone,
                     admin.IsActive,
                     admin.SuspendedUntil,
                     admin.SuspensionReason))

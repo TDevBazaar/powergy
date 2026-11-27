@@ -45,10 +45,33 @@ public static class AffiliationStatuses
     public const string Revoked = "revoked";
 }
 
+public static class AffiliateCommissionPayoutStatuses
+{
+    public const string Pending = "pending";
+    public const string Paid = "paid";
+    public const string Confirmed = "confirmed";
+    public const string Disputed = "disputed";
+
+    public static readonly IReadOnlyList<string> All =
+        [Pending, Paid, Confirmed, Disputed];
+
+    public static string? Normalize(string? raw)
+    {
+        var value = raw?.Trim().ToLowerInvariant();
+        return string.IsNullOrEmpty(value) ? null : value;
+    }
+
+    public static bool IsValid(string? value) =>
+        value is not null && All.Contains(value);
+}
+
 public static class NotificationTypes
 {
     public const string AffiliateOrderReceived = "affiliate_order_received";
     public const string AffiliateOrderClosed = "affiliate_order_closed";
+    public const string AffiliateCommissionPaid = "affiliate_commission_paid";
+    public const string AffiliateCommissionConfirmed = "affiliate_commission_confirmed";
+    public const string AffiliateCommissionDisputed = "affiliate_commission_disputed";
     public const string SellerOrderReceived = "seller_order_received";
     public const string NewProductPublished = "new_product_published";
     public const string ProductModerated = "product_moderated";

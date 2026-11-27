@@ -277,6 +277,12 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
                 .HasColumnName("referred_by_admin_user_id");
             entity.Property(order => order.OwnerAdminUserId)
                 .HasColumnName("owner_admin_user_id");
+            entity.Property(order => order.BuyerAdminUserId)
+                .HasColumnName("buyer_admin_user_id");
+            entity.Property(order => order.BuyerDisplayName)
+                .HasColumnName("buyer_display_name").HasMaxLength(100);
+            entity.Property(order => order.BuyerWhatsAppPhone)
+                .HasColumnName("buyer_whatsapp_phone").HasMaxLength(20);
             entity.Property(order => order.AffiliateHandle)
                 .HasColumnName("affiliate_handle").HasMaxLength(60);
             entity.Property(order => order.WhatsAppRouting)
@@ -287,6 +293,18 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
                 .HasColumnName("whatsapp_recipient_name").HasMaxLength(100);
             entity.Property(order => order.TotalAffiliateCommissionUsd)
                 .HasColumnName("total_affiliate_commission_usd").HasPrecision(12, 2);
+            entity.Property(order => order.CommissionStatus)
+                .HasColumnName("commission_status").HasMaxLength(20);
+            entity.Property(order => order.CommissionPaidAt)
+                .HasColumnName("commission_paid_at");
+            entity.Property(order => order.CommissionPaidByAdminUserId)
+                .HasColumnName("commission_paid_by_admin_user_id");
+            entity.Property(order => order.CommissionPaymentNote)
+                .HasColumnName("commission_payment_note").HasMaxLength(500);
+            entity.Property(order => order.CommissionConfirmedAt)
+                .HasColumnName("commission_confirmed_at");
+            entity.Property(order => order.CommissionDisputeNote)
+                .HasColumnName("commission_dispute_note").HasMaxLength(500);
             entity.Property(order => order.CancellationReason)
                 .HasColumnName("cancellation_reason").HasMaxLength(40);
             entity.Property(order => order.CancellationNote)
@@ -296,6 +314,8 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
             entity.HasIndex(order => new { order.Store, order.ClosedAt });
             entity.HasIndex(order => order.ReferredByAdminUserId);
             entity.HasIndex(order => order.OwnerAdminUserId);
+            entity.HasIndex(order => order.BuyerAdminUserId);
+            entity.HasIndex(order => new { order.Store, order.CommissionStatus });
             entity.HasOne(order => order.ClosedByAdminUser)
                 .WithMany(admin => admin.ClosedOrders)
                 .HasForeignKey(order => order.ClosedByAdminUserId)
@@ -307,6 +327,14 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
             entity.HasOne(order => order.OwnerAdminUser)
                 .WithMany(admin => admin.OwnedOrders)
                 .HasForeignKey(order => order.OwnerAdminUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(order => order.BuyerAdminUser)
+                .WithMany(admin => admin.PurchasedOrders)
+                .HasForeignKey(order => order.BuyerAdminUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+            entity.HasOne(order => order.CommissionPaidByAdminUser)
+                .WithMany()
+                .HasForeignKey(order => order.CommissionPaidByAdminUserId)
                 .OnDelete(DeleteBehavior.SetNull);
         });
 

@@ -11,6 +11,7 @@ namespace Powergy.Api.Services;
 public sealed class CustomerOrderService(
     PowergyDbContext db,
     ICurrentAdminAccessor actors,
+    IAuditLogService audit,
     INotificationService notifications,
     ILogger<CustomerOrderService> logger) : ICustomerOrderService
 {
@@ -27,6 +28,17 @@ public sealed class CustomerOrderService(
         }
 
         var store = StoreKeys.Resolve(request.Store);
+
+        AuthenticatedActor? buyerActor = null;
+        if (store == StoreKeys.Deve)
+        {
+            buyerActor = await actors.GetActorAsync(cancellationToken)
+                ?? throw new ApiForbiddenException(
+                    "Inicia sesión con tu cuenta de Google para confirmar tu compra en Deve Tienda.");
+            buyerActor.EnsureStoreAccess(store);
+            buyerActor.EnsureNotSuspended();
+            buyerActor.EnsureProfileComplete("realizar compras");
+        }
 
         var existing = await FindByIdempotencyKey(request.IdempotencyKey, cancellationToken);
         if (existing is not null)
@@ -210,6 +222,9 @@ public sealed class CustomerOrderService(
             ReferralCode = referredSeller?.ReferralCode,
             ReferredByAdminUserId = hasAffiliateLines ? affiliateUser?.Id : referredSeller?.Id,
             OwnerAdminUserId = singleOwner?.Id,
+            BuyerAdminUserId = buyerActor?.Id,
+            BuyerDisplayName = buyerActor?.DisplayName?.Trim(),
+            BuyerWhatsAppPhone = buyerActor?.WhatsAppPhone?.Trim(),
             AffiliateHandle = hasAffiliateLines ? affiliateUser?.Handle : null,
             WhatsAppRouting = whatsappRouting,
             WhatsAppRecipientPhone = whatsappRecipientPhone,
@@ -263,6 +278,10 @@ public sealed class CustomerOrderService(
 
         // Notificaciones automáticas (regla confirmada A2):
         // Si hubo afiliado atribuido, siempre notificamos al afiliado (especialmente cuando el WhatsApp fue al dueño).
+        var buyerSummary = !string.IsNullOrWhiteSpace(order.BuyerDisplayName)
+            ? $" Comprador: {order.BuyerDisplayName}" + (!string.IsNullOrWhiteSpace(order.BuyerWhatsAppPhone) ? $" ({order.BuyerWhatsAppPhone})." : ".")
+            : string.Empty;
+
         if (hasAffiliateLines && affiliateUser is not null)
         {
             var totalQty = builtLines.Sum(line => line.Quantity);
@@ -279,7 +298,7 @@ public sealed class CustomerOrderService(
                 store,
                 NotificationTypes.AffiliateOrderReceived,
                 $"¡Nuevo pedido referido! ({reference})",
-                $"Se registró un pedido de {totalQty} unidad(es) desde tu enlace de afiliado. {routingDetail} Comisión estimada: {commissionSummary}.",
+                $"Se registró un pedido de {totalQty} unidad(es) desde tu enlace de afiliado.{buyerSummary} {routingDetail} Comisión estimada: {commissionSummary}.",
                 "order",
                 order.Id.ToString(),
                 new
@@ -288,6 +307,8 @@ public sealed class CustomerOrderService(
                     reference,
                     routing = order.WhatsAppRouting,
                     ownerName = ownerLabel,
+                    buyerName = order.BuyerDisplayName,
+                    buyerPhone = order.BuyerWhatsAppPhone,
                     estimatedTotalUsd = order.EstimatedTotalUsd,
                     commissionUsd = order.TotalAffiliateCommissionUsd
                 },
@@ -308,7 +329,7 @@ public sealed class CustomerOrderService(
                 store,
                 NotificationTypes.SellerOrderReceived,
                 $"Nueva solicitud de pedido ({reference})",
-                $"Un cliente solicitó {totalQty} unidad(es) de tus productos.{affiliateDetail}",
+                $"Un cliente solicitó {totalQty} unidad(es) de tus productos.{buyerSummary}{affiliateDetail}",
                 "order",
                 order.Id.ToString(),
                 new
@@ -317,6 +338,8 @@ public sealed class CustomerOrderService(
                     reference,
                     affiliateHandle = order.AffiliateHandle,
                     routing = order.WhatsAppRouting,
+                    buyerName = order.BuyerDisplayName,
+                    buyerPhone = order.BuyerWhatsAppPhone,
                     estimatedTotalUsd = order.EstimatedTotalUsd,
                     commissionUsd = order.TotalAffiliateCommissionUsd
                 },
@@ -366,6 +389,29 @@ public sealed class CustomerOrderService(
         if (!string.IsNullOrEmpty(status))
         {
             query = query.Where(order => order.Status == status);
+        }
+
+        var commissionStatus = AffiliateCommissionPayoutStatuses.Normalize(request.CommissionStatus);
+        if (commissionStatus is not null)
+        {
+            if (!AffiliateCommissionPayoutStatuses.IsValid(commissionStatus))
+            {
+                throw new ApiValidationException("El filtro de estado de comisión no es válido.");
+            }
+
+            if (commissionStatus == AffiliateCommissionPayoutStatuses.Pending)
+            {
+                query = query.Where(order =>
+                    order.Status == CustomerOrderStatuses.Closed
+                    && (order.CommissionStatus == AffiliateCommissionPayoutStatuses.Pending
+                        || (order.CommissionStatus == null
+                            && order.TotalAffiliateCommissionUsd != null
+                            && order.TotalAffiliateCommissionUsd > 0m)));
+            }
+            else
+            {
+                query = query.Where(order => order.CommissionStatus == commissionStatus);
+            }
         }
 
         var referral = request.Referral?.Trim().ToLowerInvariant();
@@ -421,6 +467,7 @@ public sealed class CustomerOrderService(
                 .ThenInclude(line => line.AffiliateUser)
             .Include(order => order.ReferredByAdminUser)
             .Include(order => order.OwnerAdminUser)
+            .Include(order => order.BuyerAdminUser)
             .OrderByDescending(order => order.CreatedAt)
             .ThenByDescending(order => order.Id)
             .Skip((request.Page - 1) * request.PageSize)
@@ -458,6 +505,7 @@ public sealed class CustomerOrderService(
             .Include(item => item.StatusHistory)
             .Include(item => item.ReferredByAdminUser)
             .Include(item => item.OwnerAdminUser)
+            .Include(item => item.BuyerAdminUser)
             .FirstOrDefaultAsync(cancellationToken);
 
         return order is null ? null : CustomerOrderMappings.ToResponse(order);
@@ -503,6 +551,7 @@ public sealed class CustomerOrderService(
             .Include(item => item.StatusHistory)
             .Include(item => item.ReferredByAdminUser)
             .Include(item => item.OwnerAdminUser)
+            .Include(item => item.BuyerAdminUser)
             .FirstOrDefaultAsync(
                 item => item.Id == id && item.Store == tienda,
                 cancellationToken)
@@ -544,6 +593,13 @@ public sealed class CustomerOrderService(
             : null;
         order.CancellationNote = outcome == CustomerOrderStatuses.Cancelled
             ? NormalizeNote(request.CancellationNote)
+            : null;
+        var hasAffiliateCommission = outcome == CustomerOrderStatuses.Closed
+            && order.ReferredByAdminUserId.HasValue
+            && !string.IsNullOrWhiteSpace(order.AffiliateHandle)
+            && (order.TotalAffiliateCommissionUsd ?? 0m) > 0m;
+        order.CommissionStatus = hasAffiliateCommission
+            ? AffiliateCommissionPayoutStatuses.Pending
             : null;
 
         db.CustomerOrderStatusHistory.Add(new CustomerOrderStatusHistory
@@ -600,6 +656,279 @@ public sealed class CustomerOrderService(
 
         return CustomerOrderMappings.ToResponse(order);
     }
+
+    public async Task<CustomerOrderResponse> MarkCommissionPaidAsync(
+        Guid id,
+        string? store,
+        MarkCommissionPaidRequest request,
+        CancellationToken cancellationToken)
+    {
+        var tienda = StoreKeys.Resolve(store);
+        var actor = await actors.GetRequiredActorAsync(cancellationToken);
+        actor.EnsureStoreAccess(tienda);
+
+        var order = await LoadOrderForUpdateAsync(id, tienda, cancellationToken)
+            ?? throw new ApiNotFoundException("No se encontró la solicitud.");
+
+        if (!actor.IsSuperAdmin && !IsOrderOwner(order, actor.Id))
+        {
+            throw new ApiForbiddenException(
+                "Solo el dueño del producto o un administrador puede marcar la comisión como pagada.");
+        }
+
+        if (order.Status != CustomerOrderStatuses.Closed)
+        {
+            throw new ApiValidationException(
+                "Solo puedes marcar como pagada la comisión de una venta ya cerrada.");
+        }
+
+        if (!order.ReferredByAdminUserId.HasValue || string.IsNullOrWhiteSpace(order.AffiliateHandle))
+        {
+            throw new ApiValidationException("Esta solicitud no tiene un afiliado acreditado.");
+        }
+
+        if (order.CommissionStatus == AffiliateCommissionPayoutStatuses.Confirmed)
+        {
+            throw new ApiConflictException("Esta comisión ya fue confirmada como recibida por el afiliado.");
+        }
+
+        var previous = order.CommissionStatus;
+        var now = DateTime.UtcNow;
+        order.CommissionStatus = AffiliateCommissionPayoutStatuses.Paid;
+        order.CommissionPaidAt = now;
+        order.CommissionPaidByAdminUserId = actor.Id;
+        order.CommissionPaymentNote = NormalizeNote(request.Note);
+        order.CommissionDisputeNote = null;
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        await audit.RecordAsync(
+            AuditEntityTypes.Order,
+            order.Id.ToString(),
+            AuditActions.Update,
+            new AuditChangeSet()
+                .Add("commissionStatus", previous, order.CommissionStatus)
+                .Add("commissionPaymentNote", null, order.CommissionPaymentNote)
+                .Build(),
+            cancellationToken);
+
+        var reference = CustomerOrderMappings.Reference(order);
+        var amountText = order.TotalAffiliateCommissionUsd.HasValue
+            ? $"${order.TotalAffiliateCommissionUsd.Value:0.00} USD"
+            : "la comisión acordada";
+        var noteText = !string.IsNullOrWhiteSpace(order.CommissionPaymentNote)
+            ? $" Nota del vendedor: {order.CommissionPaymentNote}."
+            : string.Empty;
+
+        if (order.ReferredByAdminUserId.Value != actor.Id)
+        {
+            await notifications.SendAsync(
+                order.ReferredByAdminUserId.Value,
+                order.Store,
+                NotificationTypes.AffiliateCommissionPaid,
+                $"Comisión marcada como pagada ({reference})",
+                $"El vendedor registró el pago de {amountText} por tu referido {reference}.{noteText} Entra a Solicitudes para confirmar que ya lo recibiste.",
+                "order",
+                order.Id.ToString(),
+                new
+                {
+                    orderId = order.Id,
+                    reference,
+                    commissionUsd = order.TotalAffiliateCommissionUsd,
+                    note = order.CommissionPaymentNote
+                },
+                cancellationToken);
+        }
+
+        return CustomerOrderMappings.ToResponse(order);
+    }
+
+    public async Task<CustomerOrderResponse> ConfirmCommissionPaidAsync(
+        Guid id,
+        string? store,
+        CancellationToken cancellationToken)
+    {
+        var tienda = StoreKeys.Resolve(store);
+        var actor = await actors.GetRequiredActorAsync(cancellationToken);
+        actor.EnsureStoreAccess(tienda);
+
+        var order = await LoadOrderForUpdateAsync(id, tienda, cancellationToken)
+            ?? throw new ApiNotFoundException("No se encontró la solicitud.");
+
+        var isAffiliate = order.ReferredByAdminUserId == actor.Id
+            || order.Lines.Any(line => line.AffiliateUserId == actor.Id);
+        if (!actor.IsSuperAdmin && !isAffiliate)
+        {
+            throw new ApiForbiddenException(
+                "Solo el afiliado acreditado o un administrador puede confirmar la recepción de esta comisión.");
+        }
+
+        if (order.Status != CustomerOrderStatuses.Closed)
+        {
+            throw new ApiValidationException("La solicitud debe estar cerrada para confirmar la comisión.");
+        }
+
+        if (order.CommissionStatus == AffiliateCommissionPayoutStatuses.Confirmed)
+        {
+            return CustomerOrderMappings.ToResponse(order);
+        }
+
+        if (order.CommissionStatus is not (AffiliateCommissionPayoutStatuses.Paid
+            or AffiliateCommissionPayoutStatuses.Disputed))
+        {
+            throw new ApiValidationException(
+                "Primero el vendedor debe marcar la comisión como pagada antes de poder confirmarla.");
+        }
+
+        var previous = order.CommissionStatus;
+        order.CommissionStatus = AffiliateCommissionPayoutStatuses.Confirmed;
+        order.CommissionConfirmedAt = DateTime.UtcNow;
+        order.CommissionDisputeNote = null;
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        await audit.RecordAsync(
+            AuditEntityTypes.Order,
+            order.Id.ToString(),
+            AuditActions.Update,
+            new AuditChangeSet()
+                .Add("commissionStatus", previous, order.CommissionStatus)
+                .Build(),
+            cancellationToken);
+
+        var reference = CustomerOrderMappings.Reference(order);
+        var affiliateLabel = !string.IsNullOrWhiteSpace(order.AffiliateHandle)
+            ? $"@{order.AffiliateHandle}"
+            : "El afiliado";
+
+        if (order.OwnerAdminUserId.HasValue && order.OwnerAdminUserId.Value != actor.Id)
+        {
+            await notifications.SendAsync(
+                order.OwnerAdminUserId.Value,
+                order.Store,
+                NotificationTypes.AffiliateCommissionConfirmed,
+                $"Comisión confirmada por {affiliateLabel} ({reference})",
+                $"{affiliateLabel} confirmó haber recibido el pago de la comisión correspondiente al pedido {reference}.",
+                "order",
+                order.Id.ToString(),
+                new
+                {
+                    orderId = order.Id,
+                    reference,
+                    affiliateHandle = order.AffiliateHandle,
+                    commissionUsd = order.TotalAffiliateCommissionUsd
+                },
+                cancellationToken);
+        }
+
+        return CustomerOrderMappings.ToResponse(order);
+    }
+
+    public async Task<CustomerOrderResponse> DisputeCommissionAsync(
+        Guid id,
+        string? store,
+        DisputeCommissionRequest request,
+        CancellationToken cancellationToken)
+    {
+        var tienda = StoreKeys.Resolve(store);
+        var actor = await actors.GetRequiredActorAsync(cancellationToken);
+        actor.EnsureStoreAccess(tienda);
+
+        var reason = NormalizeNote(request.Reason);
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length < 3)
+        {
+            throw new ApiValidationException("Explica brevemente el motivo del reporte (mínimo 3 caracteres).");
+        }
+
+        var order = await LoadOrderForUpdateAsync(id, tienda, cancellationToken)
+            ?? throw new ApiNotFoundException("No se encontró la solicitud.");
+
+        var isAffiliate = order.ReferredByAdminUserId == actor.Id
+            || order.Lines.Any(line => line.AffiliateUserId == actor.Id);
+        if (!isAffiliate)
+        {
+            throw new ApiForbiddenException(
+                "Solo el afiliado acreditado en esta solicitud puede reportar un problema con la comisión.");
+        }
+
+        if (order.Status != CustomerOrderStatuses.Closed)
+        {
+            throw new ApiValidationException("Solo se puede reportar la comisión de un pedido cerrado.");
+        }
+
+        if (order.CommissionStatus == AffiliateCommissionPayoutStatuses.Confirmed)
+        {
+            throw new ApiConflictException("Esta comisión ya fue confirmada como recibida.");
+        }
+
+        var previous = order.CommissionStatus;
+        order.CommissionStatus = AffiliateCommissionPayoutStatuses.Disputed;
+        order.CommissionDisputeNote = reason;
+
+        await db.SaveChangesAsync(cancellationToken);
+
+        await audit.RecordAsync(
+            AuditEntityTypes.Order,
+            order.Id.ToString(),
+            AuditActions.Update,
+            new AuditChangeSet()
+                .Add("commissionStatus", previous, order.CommissionStatus)
+                .Add("commissionDisputeNote", null, reason)
+                .Build(),
+            cancellationToken);
+
+        var reference = CustomerOrderMappings.Reference(order);
+        var affiliateLabel = !string.IsNullOrWhiteSpace(order.AffiliateHandle)
+            ? $"@{order.AffiliateHandle}"
+            : "Un afiliado";
+
+        if (order.OwnerAdminUserId.HasValue && order.OwnerAdminUserId.Value != actor.Id)
+        {
+            await notifications.SendAsync(
+                order.OwnerAdminUserId.Value,
+                order.Store,
+                NotificationTypes.AffiliateCommissionDisputed,
+                $"Reporte de comisión en {reference}",
+                $"{affiliateLabel} reportó un problema con el pago de su comisión en {reference}: \"{reason}\".",
+                "order",
+                order.Id.ToString(),
+                new { orderId = order.Id, reference, reason },
+                cancellationToken);
+        }
+
+        await notifications.NotifySuperAdminsAsync(
+            order.Store,
+            NotificationTypes.AffiliateCommissionDisputed,
+            $"Disputa de comisión ({reference})",
+            $"{affiliateLabel} reportó un problema de pago en la solicitud {reference}: \"{reason}\".",
+            "order",
+            order.Id.ToString(),
+            new { orderId = order.Id, reference, affiliateHandle = order.AffiliateHandle, reason },
+            cancellationToken);
+
+        return CustomerOrderMappings.ToResponse(order);
+    }
+
+    private Task<CustomerOrder?> LoadOrderForUpdateAsync(
+        Guid id,
+        string store,
+        CancellationToken cancellationToken) =>
+        db.CustomerOrders
+            .Include(item => item.Lines)
+                .ThenInclude(line => line.OwnerAdminUser)
+            .Include(item => item.Lines)
+                .ThenInclude(line => line.AffiliateUser)
+            .Include(item => item.StatusHistory)
+            .Include(item => item.ReferredByAdminUser)
+            .Include(item => item.OwnerAdminUser)
+            .Include(item => item.BuyerAdminUser)
+            .FirstOrDefaultAsync(
+                item => item.Id == id && item.Store == store,
+                cancellationToken);
+
+    private static bool IsOrderOwner(CustomerOrder order, Guid actorId) =>
+        order.OwnerAdminUserId == actorId
+        || order.Lines.Any(line => line.OwnerAdminUserId == actorId);
 
     private static void ApplyFinalLines(
         CustomerOrder order,
@@ -738,7 +1067,31 @@ public sealed class CustomerOrderService(
                 TotalAffiliateCommissionUsd = group.Sum(order => order.TotalAffiliateCommissionUsd),
                 ClosedAffiliateCommissionUsd = group
                     .Where(order => order.Status == CustomerOrderStatuses.Closed)
-                    .Sum(order => order.TotalAffiliateCommissionUsd)
+                    .Sum(order => order.TotalAffiliateCommissionUsd),
+                PendingAffiliateCommissionUsd = group
+                    .Where(order => order.Status == CustomerOrderStatuses.Closed
+                        && order.TotalAffiliateCommissionUsd != null
+                        && order.TotalAffiliateCommissionUsd > 0m
+                        && (order.CommissionStatus == null
+                            || order.CommissionStatus == AffiliateCommissionPayoutStatuses.Pending
+                            || order.CommissionStatus == AffiliateCommissionPayoutStatuses.Disputed))
+                    .Sum(order => order.TotalAffiliateCommissionUsd),
+                PaidAffiliateCommissionUsd = group
+                    .Where(order => order.Status == CustomerOrderStatuses.Closed
+                        && order.TotalAffiliateCommissionUsd != null
+                        && order.TotalAffiliateCommissionUsd > 0m
+                        && (order.CommissionStatus == AffiliateCommissionPayoutStatuses.Paid
+                            || order.CommissionStatus == AffiliateCommissionPayoutStatuses.Confirmed))
+                    .Sum(order => order.TotalAffiliateCommissionUsd),
+                PendingCommissionOrders = group.Sum(order =>
+                    order.Status == CustomerOrderStatuses.Closed
+                        && order.TotalAffiliateCommissionUsd != null
+                        && order.TotalAffiliateCommissionUsd > 0m
+                        && (order.CommissionStatus == null
+                            || order.CommissionStatus == AffiliateCommissionPayoutStatuses.Pending
+                            || order.CommissionStatus == AffiliateCommissionPayoutStatuses.Disputed)
+                        ? 1
+                        : 0)
             })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -766,7 +1119,10 @@ public sealed class CustomerOrderService(
             requests == 0 ? null : (decimal)closedRequests / requests,
             closedDuringPeriod,
             totals?.TotalAffiliateCommissionUsd,
-            totals?.ClosedAffiliateCommissionUsd);
+            totals?.ClosedAffiliateCommissionUsd,
+            totals?.PendingAffiliateCommissionUsd,
+            totals?.PaidAffiliateCommissionUsd,
+            totals?.PendingCommissionOrders ?? 0);
     }
 
     private static IQueryable<CustomerOrder> ApplyActorScope(
@@ -789,6 +1145,11 @@ public sealed class CustomerOrderService(
                 || order.Lines.Any(line => line.AffiliateUserId == actor.Id));
         }
 
+        if (cleanScope == "buyer")
+        {
+            return query.Where(order => order.BuyerAdminUserId == actor.Id);
+        }
+
         if (actor.IsSuperAdmin)
         {
             return query;
@@ -797,6 +1158,7 @@ public sealed class CustomerOrderService(
         return query.Where(order =>
             order.OwnerAdminUserId == actor.Id
             || order.ReferredByAdminUserId == actor.Id
+            || order.BuyerAdminUserId == actor.Id
             || order.Lines.Any(line =>
                 line.OwnerAdminUserId == actor.Id || line.AffiliateUserId == actor.Id));
     }
@@ -813,6 +1175,7 @@ public sealed class CustomerOrderService(
             .Include(order => order.StatusHistory)
             .Include(order => order.ReferredByAdminUser)
             .Include(order => order.OwnerAdminUser)
+            .Include(order => order.BuyerAdminUser)
             .FirstOrDefaultAsync(
                 order => order.IdempotencyKey == idempotencyKey,
                 cancellationToken);
@@ -863,6 +1226,10 @@ public sealed class CustomerOrderService(
                     || (order.OwnerAdminUser != null
                         && order.OwnerAdminUser.DisplayName != null
                         && EF.Functions.ILike(order.OwnerAdminUser.DisplayName, pattern, "\\"))
+                    || (order.BuyerDisplayName != null
+                        && EF.Functions.ILike(order.BuyerDisplayName, pattern, "\\"))
+                    || (order.BuyerWhatsAppPhone != null
+                        && EF.Functions.ILike(order.BuyerWhatsAppPhone, pattern, "\\"))
                     || order.Lines.Any(line =>
                         line.RemovedAt == null
                         && (EF.Functions.ILike(line.ProductName, pattern, "\\")
@@ -883,6 +1250,10 @@ public sealed class CustomerOrderService(
                     || (order.OwnerAdminUser != null
                         && order.OwnerAdminUser.DisplayName != null
                         && EF.Functions.ILike(order.OwnerAdminUser.DisplayName, pattern, "\\"))
+                    || (order.BuyerDisplayName != null
+                        && EF.Functions.ILike(order.BuyerDisplayName, pattern, "\\"))
+                    || (order.BuyerWhatsAppPhone != null
+                        && EF.Functions.ILike(order.BuyerWhatsAppPhone, pattern, "\\"))
                     || order.Lines.Any(line =>
                         line.RemovedAt == null
                         && (EF.Functions.ILike(line.ProductName, pattern, "\\")

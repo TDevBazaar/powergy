@@ -25,11 +25,22 @@ public sealed class CustomerOrder
     public AdminUser? ReferredByAdminUser { get; set; }
     public Guid? OwnerAdminUserId { get; set; }
     public AdminUser? OwnerAdminUser { get; set; }
+    public Guid? BuyerAdminUserId { get; set; }
+    public AdminUser? BuyerAdminUser { get; set; }
+    public string? BuyerDisplayName { get; set; }
+    public string? BuyerWhatsAppPhone { get; set; }
     public string? AffiliateHandle { get; set; }
     public string? WhatsAppRouting { get; set; }
     public string? WhatsAppRecipientPhone { get; set; }
     public string? WhatsAppRecipientName { get; set; }
     public decimal? TotalAffiliateCommissionUsd { get; set; }
+    public string? CommissionStatus { get; set; }
+    public DateTime? CommissionPaidAt { get; set; }
+    public Guid? CommissionPaidByAdminUserId { get; set; }
+    public AdminUser? CommissionPaidByAdminUser { get; set; }
+    public string? CommissionPaymentNote { get; set; }
+    public DateTime? CommissionConfirmedAt { get; set; }
+    public string? CommissionDisputeNote { get; set; }
     public string? CancellationReason { get; set; }
     public string? CancellationNote { get; set; }
     public ICollection<CustomerOrderLine> Lines { get; set; } = new List<CustomerOrderLine>();

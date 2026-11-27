@@ -183,6 +183,10 @@ public sealed class ProductService(
         var actor = await actors.GetRequiredActorAsync(cancellationToken);
         actor.EnsureStoreAccess(store);
         actor.EnsureNotSuspended();
+        if (store == StoreKeys.Deve)
+        {
+            actor.EnsureProfileComplete("publicar productos");
+        }
 
         var slug = RequiredText(request.Slug, nameof(request.Slug));
         var id = string.IsNullOrWhiteSpace(request.Id)
@@ -315,6 +319,10 @@ public sealed class ProductService(
         var actor = await actors.GetRequiredActorAsync(cancellationToken);
         actor.EnsureStoreAccess(store);
         actor.EnsureNotSuspended();
+        if (store == StoreKeys.Deve)
+        {
+            actor.EnsureProfileComplete("publicar productos");
+        }
 
         var product = await db.Products
             .Include(item => item.Category)
@@ -494,6 +502,10 @@ public sealed class ProductService(
         var actor = await actors.GetRequiredActorAsync(cancellationToken);
         actor.EnsureStoreAccess(store);
         actor.EnsureNotSuspended();
+        if (store == StoreKeys.Deve)
+        {
+            actor.EnsureProfileComplete("renovar anuncios");
+        }
 
         var mode = request.Mode?.Trim().ToLowerInvariant() ?? "selected";
         if (mode is not ("all" or "selected"))

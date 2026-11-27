@@ -57,6 +57,20 @@ public sealed record CloseCustomerOrderRequest
     public string? CancellationNote { get; init; }
 }
 
+public sealed record MarkCommissionPaidRequest
+{
+    /// <summary>Nota o comprobante opcional del pago (ej. Transfermóvil, efectivo, etc.).</summary>
+    [StringLength(500)]
+    public string? Note { get; init; }
+}
+
+public sealed record DisputeCommissionRequest
+{
+    /// <summary>Motivo por el que el afiliado reporta un problema con el pago de su comisión.</summary>
+    [Required, StringLength(500, MinimumLength = 3)]
+    public required string Reason { get; init; }
+}
+
 public sealed record CloseCustomerOrderLineRequest
 {
     [Required, StringLength(100, MinimumLength = 1)]
@@ -86,9 +100,13 @@ public sealed record CustomerOrderQueryRequest
     [StringLength(60)]
     public string? Referral { get; init; }
 
-    /// <summary>Filtro por rol en marketplace: "all" | "owner" | "affiliate".</summary>
+    /// <summary>Filtro por rol en marketplace: "all" | "owner" | "affiliate" | "buyer".</summary>
     [StringLength(20)]
     public string? Scope { get; init; }
+
+    /// <summary>Filtro por estado de liquidación de comisión: "pending" | "paid" | "confirmed" | "disputed".</summary>
+    [StringLength(20)]
+    public string? CommissionStatus { get; init; }
 
     /// <summary>Filtra solicitudes con o sin productos pendientes de precio.</summary>
     public bool? HasUnpriced { get; init; }
@@ -174,7 +192,15 @@ public sealed record CustomerOrderResponse(
     string? WhatsAppRouting = null,
     string? WhatsAppRecipientPhone = null,
     string? WhatsAppRecipientName = null,
-    decimal? TotalAffiliateCommissionUsd = null);
+    decimal? TotalAffiliateCommissionUsd = null,
+    Guid? BuyerAdminUserId = null,
+    string? BuyerDisplayName = null,
+    string? BuyerWhatsAppPhone = null,
+    string? CommissionStatus = null,
+    DateTimeOffset? CommissionPaidAt = null,
+    string? CommissionPaymentNote = null,
+    DateTimeOffset? CommissionConfirmedAt = null,
+    string? CommissionDisputeNote = null);
 
 public sealed record CustomerOrderListItemResponse(
     Guid Id,
@@ -198,7 +224,13 @@ public sealed record CustomerOrderListItemResponse(
     string? WhatsAppRouting = null,
     string? WhatsAppRecipientPhone = null,
     string? WhatsAppRecipientName = null,
-    decimal? TotalAffiliateCommissionUsd = null);
+    decimal? TotalAffiliateCommissionUsd = null,
+    Guid? BuyerAdminUserId = null,
+    string? BuyerDisplayName = null,
+    string? BuyerWhatsAppPhone = null,
+    string? CommissionStatus = null,
+    DateTimeOffset? CommissionPaidAt = null,
+    DateTimeOffset? CommissionConfirmedAt = null);
 
 public sealed record CustomerOrderMetricsResponse(
     DateTimeOffset From,
@@ -215,7 +247,10 @@ public sealed record CustomerOrderMetricsResponse(
     decimal? CloseRate,
     int ClosedDuringPeriod,
     decimal? TotalAffiliateCommissionUsd = null,
-    decimal? ClosedAffiliateCommissionUsd = null);
+    decimal? ClosedAffiliateCommissionUsd = null,
+    decimal? PendingAffiliateCommissionUsd = null,
+    decimal? PaidAffiliateCommissionUsd = null,
+    int PendingCommissionOrders = 0);
 
 public static class CustomerOrderMappings
 {
@@ -324,7 +359,15 @@ public static class CustomerOrderMappings
         order.WhatsAppRouting,
         order.WhatsAppRecipientPhone,
         order.WhatsAppRecipientName,
-        order.TotalAffiliateCommissionUsd);
+        order.TotalAffiliateCommissionUsd,
+        order.BuyerAdminUserId,
+        order.BuyerDisplayName ?? (order.BuyerAdminUser is null ? null : SellerMappings.DisplayLabel(order.BuyerAdminUser)),
+        order.BuyerWhatsAppPhone ?? order.BuyerAdminUser?.WhatsAppPhone,
+        order.CommissionStatus,
+        order.CommissionPaidAt is null ? null : Utc(order.CommissionPaidAt.Value),
+        order.CommissionPaymentNote,
+        order.CommissionConfirmedAt is null ? null : Utc(order.CommissionConfirmedAt.Value),
+        order.CommissionDisputeNote);
 
     public static CustomerOrderListItemResponse ToListItem(CustomerOrder order)
     {
@@ -353,7 +396,13 @@ public static class CustomerOrderMappings
             order.WhatsAppRouting,
             order.WhatsAppRecipientPhone,
             order.WhatsAppRecipientName,
-            order.TotalAffiliateCommissionUsd);
+            order.TotalAffiliateCommissionUsd,
+            order.BuyerAdminUserId,
+            order.BuyerDisplayName ?? (order.BuyerAdminUser is null ? null : SellerMappings.DisplayLabel(order.BuyerAdminUser)),
+            order.BuyerWhatsAppPhone ?? order.BuyerAdminUser?.WhatsAppPhone,
+            order.CommissionStatus,
+            order.CommissionPaidAt is null ? null : Utc(order.CommissionPaidAt.Value),
+            order.CommissionConfirmedAt is null ? null : Utc(order.CommissionConfirmedAt.Value));
     }
 
     public static string Reference(CustomerOrder order) =>

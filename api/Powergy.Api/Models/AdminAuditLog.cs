@@ -22,6 +22,7 @@ public static class AuditEntityTypes
     public const string Category = "category";
     public const string AdminProfile = "admin_profile";
     public const string Seller = "seller";
+    public const string Order = "order";
 }
 
 public static class AuditActions
