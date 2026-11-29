@@ -64,7 +64,7 @@ export async function generateMetadata({
           url: ogImageUrl,
           width: 800,
           height: 420,
-          type: "image/png",
+          type: "image/jpeg",
           alt: `${product.name} · ${priceText}`,
         },
       ],

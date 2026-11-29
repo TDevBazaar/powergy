@@ -1,4 +1,6 @@
+import type { ReactElement } from "react";
 import { ImageResponse } from "next/og";
+import sharp from "sharp";
 import { formatPrice, formatPriceLabel } from "@/lib/format";
 import { fetchSafeOgDataUri } from "@/lib/order-preview-server";
 import { fetchProductServerSide, type ProductView } from "@/lib/powergy-api";
@@ -13,6 +15,59 @@ import { cleanPublicationTitle, parseSelectedProductIds } from "@/lib/share";
 
 const WIDTH = 800;
 const HEIGHT = 420;
+const WHATSAPP_SAFE_MAX_BYTES = 240 * 1024;
+const OG_CACHE_CONTROL =
+  "public, max-age=600, s-maxage=3600, stale-while-revalidate=86400";
+
+async function encodeOgPreviewResponse(
+  primaryElement: ReactElement,
+  fallbackElement?: ReactElement
+): Promise<Response> {
+  let pngBuffer: Buffer;
+  try {
+    const imgRes = new ImageResponse(primaryElement, {
+      width: WIDTH,
+      height: HEIGHT,
+    });
+    pngBuffer = Buffer.from(await imgRes.arrayBuffer());
+  } catch {
+    const safeRes = new ImageResponse(fallbackElement ?? primaryElement, {
+      width: WIDTH,
+      height: HEIGHT,
+    });
+    pngBuffer = Buffer.from(await safeRes.arrayBuffer());
+  }
+
+  try {
+    let jpegBuffer = await sharp(pngBuffer)
+      .jpeg({ quality: 82, mozjpeg: true, progressive: false })
+      .toBuffer();
+
+    if (jpegBuffer.byteLength > WHATSAPP_SAFE_MAX_BYTES) {
+      jpegBuffer = await sharp(pngBuffer)
+        .jpeg({ quality: 68, mozjpeg: true, progressive: false })
+        .toBuffer();
+    }
+
+    return new Response(new Uint8Array(jpegBuffer), {
+      status: 200,
+      headers: {
+        "Content-Type": "image/jpeg",
+        "Content-Length": String(jpegBuffer.byteLength),
+        "Cache-Control": OG_CACHE_CONTROL,
+      },
+    });
+  } catch {
+    return new Response(new Uint8Array(pngBuffer), {
+      status: 200,
+      headers: {
+        "Content-Type": "image/png",
+        "Content-Length": String(pngBuffer.byteLength),
+        "Cache-Control": OG_CACHE_CONTROL,
+      },
+    });
+  }
+}
 
 interface CollageTile {
   product: ProductView;
@@ -139,7 +194,10 @@ function ProductTile({
           style={{
             display: "flex",
             position: "absolute",
-            inset: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
             backgroundColor: "rgba(34, 28, 21, 0.64)",
             color: "#FBF6EE",
             alignItems: "center",
@@ -155,7 +213,10 @@ function ProductTile({
   );
 }
 
-function renderSingleProductCard(product: ProductView, dataUri: string | null) {
+function buildSingleProductCardJsx(
+  product: ProductView,
+  dataUri: string | null
+): ReactElement {
   const hasDiscount =
     product.onSale &&
     product.discountPercent !== null &&
@@ -163,8 +224,7 @@ function renderSingleProductCard(product: ProductView, dataUri: string | null) {
     product.price > 0 &&
     product.originalPrice > product.price;
 
-  return new ImageResponse(
-    (
+  return (
       <div
         style={{
           display: "flex",
@@ -354,19 +414,10 @@ function renderSingleProductCard(product: ProductView, dataUri: string | null) {
           </div>
         </div>
       </div>
-    ),
-    {
-      width: WIDTH,
-      height: HEIGHT,
-      headers: {
-        "Cache-Control":
-          "public, max-age=120, s-maxage=300, stale-while-revalidate=600",
-      },
-    }
   );
 }
 
-function renderCollageCard({
+function buildCollageCardJsx({
   heading,
   subheading,
   badgeText,
@@ -378,12 +429,11 @@ function renderCollageCard({
   badgeText: string;
   tiles: CollageTile[];
   totalCount: number;
-}) {
+}): ReactElement {
   const shown = tiles.slice(0, 4);
   const extra = Math.max(0, totalCount - shown.length);
 
-  return new ImageResponse(
-    (
+  return (
       <div
         style={{
           display: "flex",
@@ -609,15 +659,6 @@ function renderCollageCard({
           )}
         </div>
       </div>
-    ),
-    {
-      width: WIDTH,
-      height: HEIGHT,
-      headers: {
-        "Cache-Control":
-          "public, max-age=120, s-maxage=300, stale-while-revalidate=600",
-      },
-    }
   );
 }
 
@@ -627,13 +668,16 @@ export async function renderSharePreviewImage(params: {
   sel?: string | null;
   titulo?: string | null;
   tab?: string | null;
-}): Promise<ImageResponse> {
+}): Promise<Response> {
   const productSlug = params.product?.trim();
   if (productSlug) {
     const product = await fetchProductServerSide(productSlug);
     if (product) {
       const dataUri = await fetchSafeOgDataUri(product.image);
-      return renderSingleProductCard(product, dataUri);
+      return encodeOgPreviewResponse(
+        buildSingleProductCardJsx(product, dataUri),
+        buildSingleProductCardJsx(product, null)
+      );
     }
   }
 
@@ -642,19 +686,24 @@ export async function renderSharePreviewImage(params: {
   const customTitle = cleanPublicationTitle(params.titulo);
   const isAffiliateTab = params.tab === "afiliados" && selectedIds.length === 0;
 
-  if (cleanHandle) {
-    const [seller, categories] = await Promise.all([
-      fetchPublicSellerProfileServer(cleanHandle, 60),
+  if (cleanHandle || selectedIds.length > 0) {
+    const [seller, categories, preloadedSelection] = await Promise.all([
+      cleanHandle
+        ? fetchPublicSellerProfileServer(cleanHandle, 60)
+        : Promise.resolve(null),
       fetchStoreCategoriesServer(120),
+      selectedIds.length > 0
+        ? fetchProductsByIdsServer(selectedIds, [], 60)
+        : Promise.resolve(null),
     ]);
 
     let products: ProductView[] = [];
     let totalCount = 0;
 
     if (selectedIds.length > 0) {
-      products = await fetchProductsByIdsServer(selectedIds, categories, 60);
+      products = preloadedSelection ?? [];
       totalCount = products.length;
-    } else if (isAffiliateTab) {
+    } else if (isAffiliateTab && cleanHandle) {
       const showcase = await fetchPublicAffiliateShowcaseServer(
         cleanHandle,
         categories,
@@ -662,7 +711,7 @@ export async function renderSharePreviewImage(params: {
       );
       products = showcase?.products ?? [];
       totalCount = products.length;
-    } else {
+    } else if (cleanHandle) {
       const page = await fetchStoreProductsServer(
         { ownerHandle: cleanHandle, sort: "recientes", page: 1, pageSize: 8 },
         categories,
@@ -680,8 +729,13 @@ export async function renderSharePreviewImage(params: {
       product,
       dataUri: dataUris[index] ?? null,
     }));
+    const fallbackTiles: CollageTile[] = previewSlice.map((product) => ({
+      product,
+      dataUri: null,
+    }));
 
-    const sellerName = seller?.displayName || `@${cleanHandle}`;
+    const sellerName =
+      seller?.displayName || (cleanHandle ? `@${cleanHandle}` : "NOVA MODA");
     const heading =
       customTitle ||
       (selectedIds.length > 0
@@ -691,7 +745,7 @@ export async function renderSharePreviewImage(params: {
           : sellerName);
     const subheading =
       selectedIds.length > 0
-        ? `${totalCount} ${totalCount === 1 ? "producto elegido" : "productos elegidos"} por @${cleanHandle} para esta publicación.`
+        ? `${totalCount} ${totalCount === 1 ? "producto elegido" : "productos elegidos"}${cleanHandle ? ` por @${cleanHandle}` : ""} para esta publicación.`
         : isAffiliateTab
           ? `Vitrina con ${totalCount} ${totalCount === 1 ? "producto recomendado" : "productos recomendados"} por @${cleanHandle}.`
           : seller?.bio?.trim() ||
@@ -703,21 +757,32 @@ export async function renderSharePreviewImage(params: {
           ? "VITRINA AFILIADO"
           : `${totalCount} PRODUCTOS`;
 
-    return renderCollageCard({
-      heading,
-      subheading,
-      badgeText,
-      tiles,
-      totalCount,
-    });
+    return encodeOgPreviewResponse(
+      buildCollageCardJsx({
+        heading,
+        subheading,
+        badgeText,
+        tiles,
+        totalCount,
+      }),
+      buildCollageCardJsx({
+        heading,
+        subheading,
+        badgeText,
+        tiles: fallbackTiles,
+        totalCount,
+      })
+    );
   }
 
-  return renderCollageCard({
-    heading: "NOVA MODA",
-    subheading:
-      "Ropa y accesorios en una paleta cálida. Explora el catálogo y confirma tu pedido por WhatsApp.",
-    badgeText: "CATÁLOGO",
-    tiles: [],
-    totalCount: 0,
-  });
+  return encodeOgPreviewResponse(
+    buildCollageCardJsx({
+      heading: "NOVA MODA",
+      subheading:
+        "Ropa y accesorios en una paleta cálida. Explora el catálogo y confirma tu pedido por WhatsApp.",
+      badgeText: "CATÁLOGO",
+      tiles: [],
+      totalCount: 0,
+    })
+  );
 }

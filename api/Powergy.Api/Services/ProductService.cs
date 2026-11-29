@@ -41,7 +41,8 @@ public sealed class ProductService(
             ? null
             : DecodeCursor(request.Cursor.Trim(), sort);
 
-        var specification = new ProductCatalogSpecification(request, store);
+        var includeUnowned = await IsOwnerHandleSuperAdminAsync(request.OwnerHandle, store, cancellationToken);
+        var specification = new ProductCatalogSpecification(request, store, includeUnowned);
         var filteredQuery = ApplySearchTerms(
             SpecificationEvaluator.GetQuery(db.Products.AsNoTracking(), specification),
             request.Q);
@@ -674,6 +675,31 @@ public sealed class ProductService(
     private static string? Recortar(string? value, int maximo = 500) =>
         value is null || value.Length <= maximo ? value : $"{value[..maximo]}…";
 
+    private async Task<bool> IsOwnerHandleSuperAdminAsync(
+        string? ownerHandle,
+        string store,
+        CancellationToken cancellationToken)
+    {
+        if (!StoreKeys.IsMarketplace(store))
+        {
+            return false;
+        }
+
+        var cleanHandle = SellerMappings.NormalizeHandleOrNull(ownerHandle);
+        if (cleanHandle is null)
+        {
+            return false;
+        }
+
+        return await db.AdminUsers
+            .AsNoTracking()
+            .AnyAsync(
+                admin => admin.IsActive
+                    && admin.Role == UserRoles.Admin
+                    && admin.Handle == cleanHandle,
+                cancellationToken);
+    }
+
     private async Task<PagedResponse<ProductResponse>> GetPageAsync(
         ProductQueryRequest request,
         bool admin,
@@ -682,11 +708,14 @@ public sealed class ProductService(
     {
         var store = StoreKeys.Resolve(request.Store);
         var sort = ProductSortModes.Resolve(request.Sort, store);
+        var includeUnowned = !admin
+            && await IsOwnerHandleSuperAdminAsync(request.OwnerHandle, store, cancellationToken);
         var specification = new ProductCatalogSpecification(
             request,
             admin,
             store,
-            enforcedOwnerId);
+            enforcedOwnerId,
+            includeUnowned);
         var filteredQuery = ApplySearchTerms(
             SpecificationEvaluator.GetQuery(db.Products.AsNoTracking(), specification),
             request.Q);

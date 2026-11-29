@@ -15,7 +15,7 @@ import {
   type ProductView,
 } from "@/lib/powergy-api";
 
-const SERVER_TIMEOUT_MS = 2500;
+const SERVER_TIMEOUT_MS = 5000;
 const DEFAULT_REVALIDATE = 120;
 
 export async function fetchStoreCategoriesServer(

@@ -9,7 +9,8 @@ public sealed class ProductCatalogSpecification : Specification<Product>
         ProductQueryRequest request,
         bool admin,
         string store,
-        Guid? enforcedOwnerId = null)
+        Guid? enforcedOwnerId = null,
+        bool includeUnownedForHandle = false)
         : this(
             request.Category,
             request.Categories,
@@ -23,11 +24,15 @@ public sealed class ProductCatalogSpecification : Specification<Product>
             admin ? request.IsActive : null,
             request.HasPrice,
             admin,
-            store)
+            store,
+            includeUnownedForHandle)
     {
     }
 
-    public ProductCatalogSpecification(ProductCursorQueryRequest request, string store)
+    public ProductCatalogSpecification(
+        ProductCursorQueryRequest request,
+        string store,
+        bool includeUnownedForHandle = false)
         : this(
             request.Category,
             request.Categories,
@@ -41,7 +46,8 @@ public sealed class ProductCatalogSpecification : Specification<Product>
             isActive: null,
             hasPrice: null,
             admin: false,
-            store)
+            store,
+            includeUnownedForHandle)
     {
     }
 
@@ -58,7 +64,8 @@ public sealed class ProductCatalogSpecification : Specification<Product>
         bool? isActive,
         bool? hasPrice,
         bool admin,
-        string store)
+        string store,
+        bool includeUnownedForHandle)
     {
         AddInclude(product => product.Category);
         AddInclude(product => product.OwnerAdminUser!);
@@ -83,7 +90,8 @@ public sealed class ProductCatalogSpecification : Specification<Product>
             && (!featured.HasValue || product.TopRank.HasValue == featured.Value)
             && (!allowAffiliates.HasValue || product.AllowAffiliates == allowAffiliates.Value)
             && (cleanOwnerHandle == null
-                || (product.OwnerAdminUser != null && product.OwnerAdminUser.Handle == cleanOwnerHandle))
+                || (product.OwnerAdminUser != null && product.OwnerAdminUser.Handle == cleanOwnerHandle)
+                || (includeUnownedForHandle && product.OwnerAdminUserId == null))
             && (!ownerId.HasValue || product.OwnerAdminUserId == ownerId.Value)
             && (!hasPrice.HasValue
                 || (hasPrice.Value

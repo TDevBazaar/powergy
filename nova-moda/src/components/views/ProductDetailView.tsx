@@ -172,6 +172,16 @@ export function ProductDetailView({
   useEffect(() => {
     if (!product) return;
     const controller = new AbortController();
+    const previewPath = buildSharePreviewImagePath({
+      product: product.slug || product.id,
+    });
+    void fetch(previewPath, { signal: controller.signal }).catch(() => {});
+    return () => controller.abort();
+  }, [product]);
+
+  useEffect(() => {
+    if (!product) return;
+    const controller = new AbortController();
 
     fetchProductsPage(
       {

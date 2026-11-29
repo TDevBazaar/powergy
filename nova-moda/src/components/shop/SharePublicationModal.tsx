@@ -93,6 +93,8 @@ function SharePublicationModalBody({
   >(null);
   const [loadedToken, setLoadedToken] = useState("");
   const [copiedKey, setCopiedKey] = useState<"url" | "msg" | null>(null);
+  const [debouncedPreviewPath, setDebouncedPreviewPath] = useState("");
+  const [loadedPreviewPath, setLoadedPreviewPath] = useState("");
 
   const needsFetch = Boolean(
     token && (!prefetchedOwnProducts || !prefetchedAffiliateProducts)
@@ -238,14 +240,22 @@ function SharePublicationModalBody({
     if (!ogPreviewPath) return;
     if (mode === "selected" && selectedIds.length === 0) return;
     const controller = new AbortController();
+    const currentPreview = ogPreviewPath;
+    const currentUrl = shareUrl;
     const timer = window.setTimeout(() => {
-      void fetch(ogPreviewPath, { signal: controller.signal }).catch(() => {});
-    }, 350);
+      setDebouncedPreviewPath(currentPreview);
+      if (currentUrl) {
+        void fetch(currentUrl, {
+          signal: controller.signal,
+          credentials: "omit",
+        }).catch(() => {});
+      }
+    }, 300);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [ogPreviewPath, mode, selectedIds.length]);
+  }, [ogPreviewPath, shareUrl, mode, selectedIds.length]);
 
   const shareMessage = useMemo(() => {
     if (!shareUrl) return "";
@@ -632,6 +642,28 @@ function SharePublicationModalBody({
           </p>
         ) : (
           <>
+            {debouncedPreviewPath && (
+              <div className="overflow-hidden rounded-2xl border border-border bg-secondary/40">
+                <div className="flex items-center justify-between border-b border-border/70 px-3 py-1.5 text-[10.5px] font-semibold text-muted-foreground">
+                  <span>Tarjeta visual (WhatsApp y Facebook)</span>
+                  <span>
+                    {loadedPreviewPath === debouncedPreviewPath
+                      ? "Lista ✓"
+                      : "Generando minicatálogo…"}
+                  </span>
+                </div>
+                <div className="relative aspect-[800/420] w-full bg-secondary/60">
+                  <img
+                    key={debouncedPreviewPath}
+                    src={debouncedPreviewPath}
+                    alt="Vista previa de tu publicación"
+                    onLoad={() => setLoadedPreviewPath(debouncedPreviewPath)}
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              </div>
+            )}
+
             <p className="break-all rounded-xl border border-border bg-card px-3 py-2 font-mono text-[11px] text-foreground">
               {shareUrl}
             </p>

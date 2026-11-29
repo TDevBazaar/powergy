@@ -698,7 +698,7 @@ export async function fetchProductServerSide(
       const res = await fetch(url, {
         headers: { Accept: "application/json" },
         next: { revalidate: 60 },
-        signal: AbortSignal.timeout(3000),
+        signal: AbortSignal.timeout(5000),
       });
       if (res.ok) {
         const raw = (await res.json()) as ApiProduct;

@@ -56,15 +56,6 @@ export async function generateMetadata({
   ]);
   const origin = getRequestOrigin(hdrs);
   const cleanHandle = safeDecode(handle).trim().replace(/^@+/, "");
-  const seller = await fetchPublicSellerProfileServer(cleanHandle, 60);
-
-  if (!seller) {
-    return {
-      title: `Vendedor @${cleanHandle} | NOVA MODA`,
-      robots: { index: false, follow: true },
-    };
-  }
-
   const selectedIds = parseSelectedProductIds(sp.sel ?? sp.productos);
   const customTitle = cleanPublicationTitle(sp.titulo);
   const tabParam =
@@ -74,7 +65,24 @@ export async function generateMetadata({
   const isSelection = selectedIds.length > 0;
   const isAffiliateView = !isSelection && tabParam === "afiliados";
 
-  const sharePath = buildSellerPublicationPath(seller.handle, {
+  const [seller, selectedProducts] = await Promise.all([
+    fetchPublicSellerProfileServer(cleanHandle, 60),
+    isSelection
+      ? fetchProductsByIdsServer(selectedIds, [], 60)
+      : Promise.resolve([]),
+  ]);
+
+  if (!seller && !isSelection) {
+    return {
+      title: `Vendedor @${cleanHandle} | NOVA MODA`,
+      robots: { index: false, follow: true },
+    };
+  }
+
+  const resolvedHandle = seller?.handle || cleanHandle;
+  const sellerDisplayName = seller?.displayName || `@${resolvedHandle}`;
+
+  const sharePath = buildSellerPublicationPath(resolvedHandle, {
     productIds: isSelection ? selectedIds : undefined,
     title: isSelection ? customTitle : undefined,
     tab: isAffiliateView ? "afiliados" : "publicados",
@@ -82,7 +90,7 @@ export async function generateMetadata({
   });
 
   const ogImagePath = buildSharePreviewImagePath({
-    handle: seller.handle,
+    handle: resolvedHandle,
     productIds: isSelection ? selectedIds : undefined,
     title: isSelection ? customTitle : undefined,
     tab: isAffiliateView ? "afiliados" : "publicados",
@@ -90,16 +98,15 @@ export async function generateMetadata({
   const ogImageUrl = origin ? `${origin}${ogImagePath}` : ogImagePath;
   const fullUrl = origin ? `${origin}${sharePath}` : sharePath;
 
-  let title = `${seller.displayName} (@${seller.handle}) | NOVA MODA`;
+  let title = `${sellerDisplayName} (@${resolvedHandle}) | NOVA MODA`;
   let description =
-    seller.bio?.trim() ||
-    `Explora los ${seller.activeProductCount} productos de ${seller.displayName} (@${seller.handle}) en NOVA MODA.`;
+    seller?.bio?.trim() ||
+    `Explora los ${seller?.activeProductCount ?? 0} productos de ${sellerDisplayName} (@${resolvedHandle}) en NOVA MODA.`;
 
   if (isSelection) {
-    const selectedProducts = await fetchProductsByIdsServer(selectedIds, [], 60);
     title = customTitle
-      ? `${customTitle} · ${seller.displayName} | NOVA MODA`
-      : `Selección de ${seller.displayName} (${selectedProducts.length || selectedIds.length} productos) | NOVA MODA`;
+      ? `${customTitle} · ${sellerDisplayName} | NOVA MODA`
+      : `Selección de ${sellerDisplayName} (${selectedProducts.length || selectedIds.length} productos) | NOVA MODA`;
     description =
       selectedProducts.length > 0
         ? `${selectedProducts
@@ -110,13 +117,13 @@ export async function generateMetadata({
               ? ` y ${selectedProducts.length - 4} más`
               : ""
           }`
-        : `Publicación seleccionada por ${seller.displayName} (@${seller.handle}) en NOVA MODA.`;
+        : `Publicación seleccionada por ${sellerDisplayName} (@${resolvedHandle}) en NOVA MODA.`;
   } else if (isAffiliateView) {
-    title = `Recomendados de ${seller.displayName} (@${seller.handle}) | NOVA MODA`;
-    description = `Productos recomendados por ${seller.displayName} (@${seller.handle}) en NOVA MODA.`;
+    title = `Recomendados de ${sellerDisplayName} (@${resolvedHandle}) | NOVA MODA`;
+    description = `Productos recomendados por ${sellerDisplayName} (@${resolvedHandle}) en NOVA MODA.`;
   }
 
-  const basePath = `/vendedor/${encodeURIComponent(seller.handle)}`;
+  const basePath = `/vendedor/${encodeURIComponent(resolvedHandle)}`;
 
   return {
     title,
@@ -135,7 +142,7 @@ export async function generateMetadata({
           url: ogImageUrl,
           width: 800,
           height: 420,
-          type: "image/png",
+          type: "image/jpeg",
           alt: title,
         },
       ],

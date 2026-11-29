@@ -15,7 +15,15 @@ const poppins = Poppins({
   display: "swap",
 });
 
+const siteUrl = (
+  process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+  (process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL.trim()}`
+    : "https://novamoda.vercel.app")
+).replace(/\/+$/, "");
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl),
   title: "NOVA MODA | Ropa y Accesorios",
   description:
     "Tienda online de moda NOVA MODA. Ropa y accesorios en una paleta cálida de crema, arena y camel. Compra online y cierra tu pedido por WhatsApp.",

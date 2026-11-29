@@ -63,18 +63,23 @@ export function ShareModal({
   isAffiliateLink = false,
 }: ShareModalProps) {
   const [copiedKey, setCopiedKey] = useState<"url" | "msg" | null>(null);
+  const [loadedPreview, setLoadedPreview] = useState("");
   const canNativeShare = useSyncExternalStore(
     emptySubscribe,
     getCanNativeShare,
     getServerCanNativeShare
   );
 
+  // Pre-calienta la página HTML (meta tags OG); la imagen JPEG se carga directo en el preview visual
   useEffect(() => {
-    if (!open || !previewImagePath) return;
+    if (!open || !url) return;
     const controller = new AbortController();
-    void fetch(previewImagePath, { signal: controller.signal }).catch(() => {});
+    void fetch(url, {
+      signal: controller.signal,
+      credentials: "omit",
+    }).catch(() => {});
     return () => controller.abort();
-  }, [open, previewImagePath]);
+  }, [open, url]);
 
   const copyValue = async (
     value: string,
@@ -144,6 +149,26 @@ export function ShareModal({
             )}
           </div>
         </div>
+
+        {open && previewImagePath && (
+          <div className="overflow-hidden rounded-2xl border border-border bg-secondary/40">
+            <div className="flex items-center justify-between border-b border-border/70 px-3 py-1.5 text-[10.5px] font-semibold text-muted-foreground">
+              <span>Vista previa en WhatsApp y Facebook</span>
+              <span>
+                {loadedPreview === previewImagePath ? "Lista ✓" : "Preparando…"}
+              </span>
+            </div>
+            <div className="relative aspect-[800/420] w-full bg-secondary/60">
+              <img
+                key={previewImagePath}
+                src={previewImagePath}
+                alt={`Vista previa de ${title}`}
+                onLoad={() => setLoadedPreview(previewImagePath)}
+                className="h-full w-full object-cover"
+              />
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <a

@@ -73,11 +73,14 @@ public sealed class SellerService(
             return null;
         }
 
+        var includeUnowned = isMarketplace && seller.Role == UserRoles.Admin;
+
         var activeProductCount = await db.Products
             .AsNoTracking()
             .CountAsync(
                 product => product.Store == resolvedStore
-                    && product.OwnerAdminUserId == seller.Id
+                    && (product.OwnerAdminUserId == seller.Id
+                        || (includeUnowned && product.OwnerAdminUserId == null))
                     && product.IsActive
                     && product.Category.IsActive,
                 cancellationToken);
@@ -86,7 +89,8 @@ public sealed class SellerService(
             .AsNoTracking()
             .CountAsync(
                 product => product.Store == resolvedStore
-                    && product.OwnerAdminUserId == seller.Id
+                    && (product.OwnerAdminUserId == seller.Id
+                        || (includeUnowned && product.OwnerAdminUserId == null))
                     && product.IsActive
                     && product.Category.IsActive
                     && product.AllowAffiliates,
@@ -124,6 +128,27 @@ public sealed class SellerService(
     {
         var resolvedStore = StoreKeys.Resolve(store ?? StoreKeys.Deve);
         var isMarketplace = StoreKeys.IsMarketplace(resolvedStore);
+        var unownedActiveCount = isMarketplace
+            ? await db.Products
+                .AsNoTracking()
+                .CountAsync(
+                    product => product.Store == resolvedStore
+                        && product.OwnerAdminUserId == null
+                        && product.IsActive
+                        && product.Category.IsActive,
+                    cancellationToken)
+            : 0;
+
+        var unownedLastBumpedAt = unownedActiveCount > 0
+            ? await db.Products
+                .AsNoTracking()
+                .Where(product => product.Store == resolvedStore
+                    && product.OwnerAdminUserId == null
+                    && product.IsActive
+                    && product.Category.IsActive)
+                .MaxAsync(product => (DateTime?)product.BumpedAt, cancellationToken)
+            : null;
+
         var rows = await db.AdminUsers
             .AsNoTracking()
             .Where(admin => admin.IsActive
@@ -140,7 +165,8 @@ public sealed class SellerService(
                 admin.DisplayName,
                 admin.Email,
                 admin.AvatarUrl,
-                ActiveProductCount = admin.OwnedProducts.Count(product =>
+                IsAdmin = admin.Role == UserRoles.Admin,
+                OwnedActiveCount = admin.OwnedProducts.Count(product =>
                     product.Store == resolvedStore
                     && product.IsActive
                     && product.Category.IsActive),
@@ -148,21 +174,38 @@ public sealed class SellerService(
                     .Where(product => product.Store == resolvedStore && product.IsActive && product.Category.IsActive)
                     .Max(product => (DateTime?)product.BumpedAt)
             })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .Select(item =>
+            {
+                var totalActive = item.OwnedActiveCount + (item.IsAdmin ? unownedActiveCount : 0);
+                var latestBump = item.IsAdmin && unownedLastBumpedAt.HasValue
+                    && (!item.LastBumpedAt.HasValue || unownedLastBumpedAt.Value > item.LastBumpedAt.Value)
+                    ? unownedLastBumpedAt
+                    : item.LastBumpedAt;
+                return new
+                {
+                    item.Handle,
+                    item.DisplayName,
+                    item.AvatarUrl,
+                    ActiveProductCount = totalActive,
+                    LastBumpedAt = latestBump
+                };
+            })
             .Where(item => item.ActiveProductCount > 0)
             .OrderByDescending(item => item.LastBumpedAt)
             .Take(200)
-            .ToListAsync(cancellationToken);
-
-        return rows.Select(item => new PublicSellerDirectoryItemResponse(
-            item.Handle,
-            !string.IsNullOrWhiteSpace(item.DisplayName)
-                ? item.DisplayName.Trim()
-                : $"@{item.Handle}",
-            item.AvatarUrl,
-            item.ActiveProductCount,
-            item.LastBumpedAt is null
-                ? null
-                : new DateTimeOffset(DateTime.SpecifyKind(item.LastBumpedAt.Value, DateTimeKind.Utc))))
+            .Select(item => new PublicSellerDirectoryItemResponse(
+                item.Handle,
+                !string.IsNullOrWhiteSpace(item.DisplayName)
+                    ? item.DisplayName.Trim()
+                    : $"@{item.Handle}",
+                item.AvatarUrl,
+                item.ActiveProductCount,
+                item.LastBumpedAt is null
+                    ? null
+                    : new DateTimeOffset(DateTime.SpecifyKind(item.LastBumpedAt.Value, DateTimeKind.Utc))))
             .ToArray();
     }
 
