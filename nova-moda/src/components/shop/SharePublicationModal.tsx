@@ -95,6 +95,7 @@ function SharePublicationModalBody({
   const [copiedKey, setCopiedKey] = useState<"url" | "msg" | null>(null);
   const [debouncedPreviewPath, setDebouncedPreviewPath] = useState("");
   const [loadedPreviewPath, setLoadedPreviewPath] = useState("");
+  const [failedPreviewPath, setFailedPreviewPath] = useState("");
 
   const needsFetch = Boolean(
     token && (!prefetchedOwnProducts || !prefetchedAffiliateProducts)
@@ -642,27 +643,55 @@ function SharePublicationModalBody({
           </p>
         ) : (
           <>
-            {debouncedPreviewPath && (
-              <div className="overflow-hidden rounded-2xl border border-border bg-secondary/40">
-                <div className="flex items-center justify-between border-b border-border/70 px-3 py-1.5 text-[10.5px] font-semibold text-muted-foreground">
-                  <span>Tarjeta visual (WhatsApp y Facebook)</span>
-                  <span>
-                    {loadedPreviewPath === debouncedPreviewPath
-                      ? "Lista ✓"
-                      : "Generando minicatálogo…"}
-                  </span>
+            {ogPreviewPath && (() => {
+              const isSynced = debouncedPreviewPath === ogPreviewPath;
+              const isReady =
+                isSynced && loadedPreviewPath === debouncedPreviewPath;
+              const isFailed =
+                isSynced && failedPreviewPath === debouncedPreviewPath;
+              const isLoadingPreview = !isReady && !isFailed;
+              return (
+                <div className="overflow-hidden rounded-2xl border border-border bg-secondary/40">
+                  <div className="flex items-center justify-between border-b border-border/70 px-3 py-1.5 text-[10.5px] font-semibold text-muted-foreground">
+                    <span>Tarjeta visual (WhatsApp y Facebook)</span>
+                    {isReady ? (
+                      <span className="text-emerald-700">Lista ✓</span>
+                    ) : isFailed ? (
+                      <span>Sin vista previa</span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 text-camel-deep">
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                        Preparando…
+                      </span>
+                    )}
+                  </div>
+                  <div className="relative aspect-[800/420] w-full bg-secondary/60">
+                    {isLoadingPreview && (
+                      <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-secondary/75 text-xs font-medium text-muted-foreground">
+                        <Loader2 className="h-6 w-6 animate-spin text-camel-deep" />
+                        <span>Generando minicatálogo…</span>
+                      </div>
+                    )}
+                    {isFailed ? (
+                      <div className="flex h-full w-full items-center justify-center px-4 text-center text-xs text-muted-foreground">
+                        No se pudo cargar la vista previa, pero el enlace funciona correctamente.
+                      </div>
+                    ) : debouncedPreviewPath ? (
+                      <img
+                        key={debouncedPreviewPath}
+                        src={debouncedPreviewPath}
+                        alt="Vista previa de tu publicación"
+                        onLoad={() => setLoadedPreviewPath(debouncedPreviewPath)}
+                        onError={() => setFailedPreviewPath(debouncedPreviewPath)}
+                        className={`h-full w-full object-cover transition-opacity duration-300 ${
+                          isReady ? "opacity-100" : "opacity-0"
+                        }`}
+                      />
+                    ) : null}
+                  </div>
                 </div>
-                <div className="relative aspect-[800/420] w-full bg-secondary/60">
-                  <img
-                    key={debouncedPreviewPath}
-                    src={debouncedPreviewPath}
-                    alt="Vista previa de tu publicación"
-                    onLoad={() => setLoadedPreviewPath(debouncedPreviewPath)}
-                    className="h-full w-full object-cover"
-                  />
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             <p className="break-all rounded-xl border border-border bg-card px-3 py-2 font-mono text-[11px] text-foreground">
               {shareUrl}

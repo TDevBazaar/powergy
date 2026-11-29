@@ -18,6 +18,7 @@ interface CatalogFeedFooterProps {
   onPageChange: (page: number) => void;
   onRetryMore: () => void;
   sentinelRef: React.RefObject<HTMLDivElement | null>;
+  scrollTargetRef?: React.RefObject<HTMLElement | null>;
 }
 
 export function CatalogFeedFooter({
@@ -34,6 +35,7 @@ export function CatalogFeedFooter({
   onPageChange,
   onRetryMore,
   sentinelRef,
+  scrollTargetRef,
 }: CatalogFeedFooterProps) {
   if (isPaginated) {
     return (
@@ -44,6 +46,7 @@ export function CatalogFeedFooter({
         pageSize={pageSize}
         onPageChange={onPageChange}
         disabled={loadingInitial}
+        scrollTargetRef={scrollTargetRef}
       />
     );
   }

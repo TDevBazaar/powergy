@@ -1,7 +1,10 @@
 "use client";
 
+import { useRef, type RefObject } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+const SCROLL_HEADER_OFFSET_PX = 92;
 
 interface PaginationControlsProps {
   page: number;
@@ -13,6 +16,7 @@ interface PaginationControlsProps {
   itemLabel?: string;
   className?: string;
   scrollToTop?: boolean;
+  scrollTargetRef?: RefObject<HTMLElement | null>;
 }
 
 function buildPages(current: number, total: number): (number | "ellipsis")[] {
@@ -43,7 +47,10 @@ export function PaginationControls({
   itemLabel = "productos",
   className,
   scrollToTop = true,
+  scrollTargetRef,
 }: PaginationControlsProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
   if (totalPages <= 1) return null;
 
   const handleSelectPage = (nextPage: number) => {
@@ -51,7 +58,22 @@ export function PaginationControls({
     if (clamped === page) return;
     onPageChange(clamped);
     if (scrollToTop && typeof window !== "undefined") {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      const targetEl =
+        scrollTargetRef?.current ??
+        (containerRef.current?.previousElementSibling instanceof HTMLElement
+          ? containerRef.current.previousElementSibling
+          : null);
+      if (targetEl) {
+        const top = Math.max(
+          0,
+          targetEl.getBoundingClientRect().top +
+            window.scrollY -
+            SCROLL_HEADER_OFFSET_PX
+        );
+        window.scrollTo({ top, behavior: "smooth" });
+      } else {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     }
   };
 
@@ -61,6 +83,7 @@ export function PaginationControls({
 
   return (
     <div
+      ref={containerRef}
       className={cn(
         "mt-10 flex flex-col items-center justify-between gap-4 border-t border-border/70 pt-6 sm:flex-row",
         className

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { PackageSearch, Search, SlidersHorizontal, X } from "lucide-react";
 import {
   Sheet,
@@ -49,10 +49,11 @@ export function CategoryView({ categoryId }: { categoryId: CategoryId }) {
     pageSize: 20,
   });
 
+  const productsTopRef = useRef<HTMLDivElement | null>(null);
+
   const handlePageChange = useCallback(
     (nextPage: number) => {
       feed.setPage(nextPage);
-      window.scrollTo({ top: 0, behavior: "smooth" });
     },
     [feed]
   );
@@ -219,7 +220,7 @@ export function CategoryView({ categoryId }: { categoryId: CategoryId }) {
           </div>
         </aside>
 
-        <div>
+        <div ref={productsTopRef}>
           <p className="mb-5 hidden text-sm text-muted-foreground lg:block">
             {feed.loadingInitial
               ? "Cargando prendas…"
@@ -275,6 +276,7 @@ export function CategoryView({ categoryId }: { categoryId: CategoryId }) {
                 pageSize={feed.pageSize}
                 onPageChange={handlePageChange}
                 disabled={feed.loadingInitial}
+                scrollTargetRef={productsTopRef}
               />
             </>
           )}

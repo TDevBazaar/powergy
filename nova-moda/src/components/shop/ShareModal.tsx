@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Check, Copy, ExternalLink, Handshake, Share2 } from "lucide-react";
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  Handshake,
+  Loader2,
+  Share2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AdminModal } from "@/components/admin/AdminModal";
 import { buildFacebookShareUrl, buildWhatsAppShareUrl } from "@/lib/share";
@@ -64,6 +71,7 @@ export function ShareModal({
 }: ShareModalProps) {
   const [copiedKey, setCopiedKey] = useState<"url" | "msg" | null>(null);
   const [loadedPreview, setLoadedPreview] = useState("");
+  const [failedPreview, setFailedPreview] = useState("");
   const canNativeShare = useSyncExternalStore(
     emptySubscribe,
     getCanNativeShare,
@@ -150,25 +158,52 @@ export function ShareModal({
           </div>
         </div>
 
-        {open && previewImagePath && (
-          <div className="overflow-hidden rounded-2xl border border-border bg-secondary/40">
-            <div className="flex items-center justify-between border-b border-border/70 px-3 py-1.5 text-[10.5px] font-semibold text-muted-foreground">
-              <span>Vista previa en WhatsApp y Facebook</span>
-              <span>
-                {loadedPreview === previewImagePath ? "Lista ✓" : "Preparando…"}
-              </span>
+        {open && previewImagePath && (() => {
+          const isReady = loadedPreview === previewImagePath;
+          const isFailed = failedPreview === previewImagePath;
+          const isLoadingPreview = !isReady && !isFailed;
+          return (
+            <div className="overflow-hidden rounded-2xl border border-border bg-secondary/40">
+              <div className="flex items-center justify-between border-b border-border/70 px-3 py-1.5 text-[10.5px] font-semibold text-muted-foreground">
+                <span>Vista previa en WhatsApp y Facebook</span>
+                {isReady ? (
+                  <span className="text-emerald-700">Lista ✓</span>
+                ) : isFailed ? (
+                  <span>Sin vista previa</span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-camel-deep">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    Preparando…
+                  </span>
+                )}
+              </div>
+              <div className="relative aspect-[800/420] w-full bg-secondary/60">
+                {isLoadingPreview && (
+                  <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-secondary/75 text-xs font-medium text-muted-foreground">
+                    <Loader2 className="h-6 w-6 animate-spin text-camel-deep" />
+                    <span>Preparando vista previa…</span>
+                  </div>
+                )}
+                {isFailed ? (
+                  <div className="flex h-full w-full items-center justify-center px-4 text-center text-xs text-muted-foreground">
+                    No se pudo cargar la vista previa, pero el enlace funciona correctamente.
+                  </div>
+                ) : (
+                  <img
+                    key={previewImagePath}
+                    src={previewImagePath}
+                    alt={`Vista previa de ${title}`}
+                    onLoad={() => setLoadedPreview(previewImagePath)}
+                    onError={() => setFailedPreview(previewImagePath)}
+                    className={`h-full w-full object-cover transition-opacity duration-300 ${
+                      isReady ? "opacity-100" : "opacity-0"
+                    }`}
+                  />
+                )}
+              </div>
             </div>
-            <div className="relative aspect-[800/420] w-full bg-secondary/60">
-              <img
-                key={previewImagePath}
-                src={previewImagePath}
-                alt={`Vista previa de ${title}`}
-                onLoad={() => setLoadedPreview(previewImagePath)}
-                className="h-full w-full object-cover"
-              />
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <a

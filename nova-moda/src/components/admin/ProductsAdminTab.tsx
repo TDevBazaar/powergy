@@ -259,6 +259,7 @@ export function ProductsAdminTab({
     bytes: number;
     contentType: string;
   } | null>(null);
+  const productsTopRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const interval = window.setInterval(() => setNowMs(Date.now()), 60000);
@@ -1106,6 +1107,7 @@ export function ProductsAdminTab({
       )}
 
       {/* Listado de productos */}
+      <div ref={productsTopRef}>
       {loading && products.length === 0 ? (
         <div className="flex items-center justify-center py-14 text-sm text-muted-foreground">
           <Loader2 className="mr-2 h-4 w-4 animate-spin text-camel-deep" />
@@ -1391,6 +1393,7 @@ export function ProductsAdminTab({
           })}
         </div>
       )}
+      </div>
 
       <PaginationControls
         page={page}
@@ -1399,6 +1402,7 @@ export function ProductsAdminTab({
         pageSize={ADMIN_PAGE_SIZE}
         onPageChange={setPage}
         disabled={loading}
+        scrollTargetRef={productsTopRef}
       />
 
       {/* Modal Crear / Editar producto */}

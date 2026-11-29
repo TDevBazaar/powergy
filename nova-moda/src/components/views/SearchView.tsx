@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { PackageSearch, Search, SlidersHorizontal } from "lucide-react";
 import {
   Sheet,
@@ -73,10 +73,11 @@ export function SearchView({
     cursorLimit: 12,
   });
 
+  const productsTopRef = useRef<HTMLDivElement | null>(null);
+
   const handlePageChange = useCallback(
     (nextPage: number) => {
       feed.setPage(nextPage);
-      window.scrollTo({ top: 0, behavior: "smooth" });
     },
     [feed]
   );
@@ -227,7 +228,7 @@ export function SearchView({
           </div>
         </aside>
 
-        <div>
+        <div ref={productsTopRef}>
           <p className="mb-5 hidden text-sm text-muted-foreground lg:block">
             {feed.loadingInitial ? (
               "Cargando productos…"
@@ -291,6 +292,7 @@ export function SearchView({
                 onPageChange={handlePageChange}
                 onRetryMore={feed.retry}
                 sentinelRef={feed.sentinelRef}
+                scrollTargetRef={productsTopRef}
               />
             </>
           )}
