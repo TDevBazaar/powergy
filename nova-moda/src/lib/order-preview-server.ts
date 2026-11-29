@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import {
   NOVA_STORE,
   type ApiProduct,
@@ -287,9 +288,17 @@ function isAllowedRemoteImageUrl(rawUrl: string): boolean {
   }
 }
 
-/** Pre-descarga una imagen remota y la valida por magic bytes para ImageResponse (PNG/JPEG/WebP/GIF) */
+export interface OgImageResizeOptions {
+  /** Lado máximo en px antes de pasar la imagen a ImageResponse (por defecto 520px). */
+  maxDimension?: number;
+  /** Fondo para aplanar imágenes con transparencia al optimizar a JPEG. */
+  background?: string;
+}
+
+/** Pre-descarga una imagen remota, valida magic bytes y optimiza tamaño/orientación para ImageResponse */
 export async function fetchSafeOgDataUri(
-  rawUrl?: string | null
+  rawUrl?: string | null,
+  options: OgImageResizeOptions = {}
 ): Promise<string | null> {
   const clean = rawUrl?.trim();
   if (!clean || !isAllowedRemoteImageUrl(clean)) return null;
@@ -314,7 +323,24 @@ export async function fetchSafeOgDataUri(
     const mime = detectSupportedOgImageMime(buffer);
     if (!mime) return null;
 
-    return `data:${mime};base64,${buffer.toString("base64")}`;
+    const maxDim = options.maxDimension ?? 520;
+    const flattenBg = options.background ?? "#EFE6D6";
+
+    try {
+      const optimized = await sharp(buffer)
+        .rotate()
+        .resize(maxDim, maxDim, {
+          fit: "inside",
+          withoutEnlargement: true,
+        })
+        .flatten({ background: flattenBg })
+        .jpeg({ quality: 88, mozjpeg: true })
+        .toBuffer();
+
+      return `data:image/jpeg;base64,${optimized.toString("base64")}`;
+    } catch {
+      return `data:${mime};base64,${buffer.toString("base64")}`;
+    }
   } catch {
     return null;
   }

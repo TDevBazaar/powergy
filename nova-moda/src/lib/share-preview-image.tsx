@@ -8,7 +8,6 @@ import {
   fetchProductsByIdsServer,
   fetchPublicAffiliateShowcaseServer,
   fetchPublicSellerProfileServer,
-  fetchStoreCategoriesServer,
   fetchStoreProductsServer,
 } from "@/lib/powergy-server";
 import { cleanPublicationTitle, parseSelectedProductIds } from "@/lib/share";
@@ -676,7 +675,10 @@ export async function renderSharePreviewImage(params: {
   if (productSlug) {
     const product = await fetchProductServerSide(productSlug);
     if (product) {
-      const dataUri = await fetchSafeOgDataUri(product.image);
+      const dataUri = await fetchSafeOgDataUri(product.image, {
+        maxDimension: 560,
+        background: "#EFE6D6",
+      });
       return encodeOgPreviewResponse(
         buildSingleProductCardJsx(product, dataUri),
         buildSingleProductCardJsx(product, null)
@@ -690,43 +692,55 @@ export async function renderSharePreviewImage(params: {
   const isAffiliateTab = params.tab === "afiliados" && selectedIds.length === 0;
 
   if (cleanHandle || selectedIds.length > 0) {
-    const [seller, categories, preloadedSelection] = await Promise.all([
+    const previewSelectionIds = selectedIds.slice(0, 4);
+
+    const [seller, sourceResult] = await Promise.all([
       cleanHandle
         ? fetchPublicSellerProfileServer(cleanHandle, 60)
         : Promise.resolve(null),
-      fetchStoreCategoriesServer(120),
       selectedIds.length > 0
-        ? fetchProductsByIdsServer(selectedIds, [], 60)
-        : Promise.resolve(null),
+        ? fetchProductsByIdsServer(previewSelectionIds, [], 60).then((items) => {
+            const missingInSample = previewSelectionIds.length - items.length;
+            const totalCount =
+              items.length === 0
+                ? 0
+                : Math.max(items.length, selectedIds.length - missingInSample);
+            return { products: items, totalCount };
+          })
+        : isAffiliateTab && cleanHandle
+          ? fetchPublicAffiliateShowcaseServer(cleanHandle, [], 60).then(
+              (showcase) => {
+                const items = showcase?.products ?? [];
+                return { products: items, totalCount: items.length };
+              }
+            )
+          : cleanHandle
+            ? fetchStoreProductsServer(
+                {
+                  ownerHandle: cleanHandle,
+                  sort: "recientes",
+                  page: 1,
+                  pageSize: 4,
+                },
+                [],
+                60
+              ).then((page) => ({
+                products: page.items,
+                totalCount: Math.max(page.totalItems, page.items.length),
+              }))
+            : Promise.resolve({ products: [] as ProductView[], totalCount: 0 }),
     ]);
 
-    let products: ProductView[] = [];
-    let totalCount = 0;
-
-    if (selectedIds.length > 0) {
-      products = preloadedSelection ?? [];
-      totalCount = products.length;
-    } else if (isAffiliateTab && cleanHandle) {
-      const showcase = await fetchPublicAffiliateShowcaseServer(
-        cleanHandle,
-        categories,
-        60
-      );
-      products = showcase?.products ?? [];
-      totalCount = products.length;
-    } else if (cleanHandle) {
-      const page = await fetchStoreProductsServer(
-        { ownerHandle: cleanHandle, sort: "recientes", page: 1, pageSize: 8 },
-        categories,
-        60
-      );
-      products = page.items;
-      totalCount = Math.max(page.totalItems, products.length);
-    }
-
+    const { products, totalCount } = sourceResult;
     const previewSlice = products.slice(0, 4);
+    const tileMaxDim = previewSlice.length <= 1 ? 520 : 440;
     const dataUris = await Promise.all(
-      previewSlice.map((p) => fetchSafeOgDataUri(p.image))
+      previewSlice.map((p) =>
+        fetchSafeOgDataUri(p.image, {
+          maxDimension: tileMaxDim,
+          background: "#EFE6D6",
+        })
+      )
     );
     const tiles: CollageTile[] = previewSlice.map((product, index) => ({
       product,
