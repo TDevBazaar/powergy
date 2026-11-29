@@ -2,7 +2,12 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { StoreApp } from "@/components/StoreApp";
 import { getRequestOrigin } from "@/lib/order-preview-server";
-import { fetchStoreCategoriesServer } from "@/lib/powergy-server";
+import {
+  fetchStoreCategoriesServer,
+  fetchStoreProductsServer,
+} from "@/lib/powergy-server";
+import { buildBreadcrumbJsonLd, buildCollectionJsonLd } from "@/lib/seo";
+import { novaSiteConfig } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
@@ -27,28 +32,96 @@ export async function generateMetadata({
     headers(),
   ]);
   const cleanSlug = safeDecode(slug).trim().toLowerCase();
-  const category = categories.find((c) => c.slug.toLowerCase() === cleanSlug);
-  const origin = getRequestOrigin(hdrs);
+  const category = categories.find(
+    (c) => c.isActive && c.slug.toLowerCase() === cleanSlug
+  );
+  const origin = getRequestOrigin(hdrs) || novaSiteConfig.siteUrl;
 
-  const name = category?.name ?? cleanSlug;
-  const canonicalPath = `/categoria/${encodeURIComponent(category?.slug ?? cleanSlug)}`;
-  const fullUrl = origin ? `${origin}${canonicalPath}` : canonicalPath;
-  const description = `Explora la categoría ${name} en NOVA MODA. Compra online y confirma tu pedido por WhatsApp.`;
+  if (!category) {
+    return {
+      title: "Categoría no encontrada",
+      description: `Explora ropa y accesorios en ${novaSiteConfig.name}, La Habana, Cuba.`,
+      robots: { index: false, follow: true },
+    };
+  }
+
+  const name = category.name;
+  const canonicalPath = `/categoria/${encodeURIComponent(category.slug)}`;
+  const fullUrl = `${origin}${canonicalPath}`;
+  const title = `${name} en La Habana, Cuba`;
+  const description = `Compra ${name.toLowerCase()} en La Habana, Cuba con ${novaSiteConfig.name}. Prendas y accesorios actualizados a diario con pedido rápido por WhatsApp.`;
 
   return {
-    title: `${name} | NOVA MODA`,
+    title,
     description,
+    keywords: [
+      `${name} Cuba`,
+      `${name} La Habana`,
+      `comprar ${name.toLowerCase()} en Cuba`,
+      `ropa ${name.toLowerCase()} La Habana`,
+      `${novaSiteConfig.name} ${name.toLowerCase()}`,
+    ],
     alternates: { canonical: canonicalPath },
     openGraph: {
       type: "website",
-      siteName: "NOVA MODA",
-      title: `${name} | NOVA MODA`,
+      locale: novaSiteConfig.locale,
+      siteName: novaSiteConfig.name,
+      title: `${title} | ${novaSiteConfig.name}`,
       description,
       url: fullUrl,
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${title} | ${novaSiteConfig.name}`,
+      description,
     },
   };
 }
 
-export default function CategoryRoutePage() {
-  return <StoreApp />;
+export default async function CategoryRoutePage({ params }: CategoryPageProps) {
+  const [{ slug }, categories] = await Promise.all([
+    params,
+    fetchStoreCategoriesServer(),
+  ]);
+  const cleanSlug = safeDecode(slug).trim().toLowerCase();
+  const category = categories.find(
+    (c) => c.isActive && c.slug.toLowerCase() === cleanSlug
+  );
+
+  if (!category) {
+    return <StoreApp />;
+  }
+
+  const initialPage = await fetchStoreProductsServer(
+    { categories: [category.slug], page: 1, pageSize: 20, sort: "recientes" },
+    categories,
+    120
+  );
+
+  const canonicalPath = `/categoria/${encodeURIComponent(category.slug)}`;
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+    { name: "Inicio", href: "/" },
+    { name: "Catálogo", href: "/catalogo" },
+    { name: category.name, href: canonicalPath },
+  ]);
+  const collectionJsonLd = buildCollectionJsonLd({
+    name: `${category.name} en La Habana, Cuba | ${novaSiteConfig.name}`,
+    description: `Catálogo de ${category.name.toLowerCase()} en ${novaSiteConfig.name}, La Habana, Cuba.`,
+    path: canonicalPath,
+    products: initialPage.items,
+  });
+
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(collectionJsonLd) }}
+      />
+      <StoreApp />
+    </>
+  );
 }

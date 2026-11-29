@@ -2,6 +2,7 @@
 
 import { ChevronDown, Heart, Menu, Search, ShieldCheck, ShoppingBag } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { NovaModaMark } from "@/components/layout/NovaModaLogo";
 import { href, navigate, useRoute } from "@/lib/router";
 import { cartCount, useCategories } from "@/lib/catalog";
 import { useNova } from "@/lib/store";
@@ -291,9 +292,7 @@ export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
           aria-label="NOVA MODA — Inicio"
         >
           <span className="flex items-center gap-1.5 sm:gap-2">
-            <span className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-foreground font-display text-[12px] font-bold text-background sm:h-7 sm:w-7 sm:text-[13px]">
-              N
-            </span>
+            <NovaModaMark className="h-7 w-7 shadow-card sm:h-8 sm:w-8" />
             <span className="text-[13.5px] font-bold tracking-[0.14em] sm:text-[15px] sm:tracking-[0.18em]">
               NOVA MODA
             </span>
@@ -347,7 +346,7 @@ export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
 
       {/* Franja informativa */}
       <div className="bg-foreground px-4 py-1 text-center text-[10.5px] font-medium tracking-[0.22em] text-background/90">
-        TIENDA ONLINE · CIERRE DE PEDIDOS POR WHATSAPP
+        TIENDA DE ROPA EN LA HABANA · PEDIDOS POR WHATSAPP
       </div>
     </header>
   );

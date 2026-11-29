@@ -65,7 +65,7 @@ export async function generateMetadata({
   const canonicalUrl = origin ? `${origin}${pagePath}` : pagePath;
 
   return {
-    title,
+    title: { absolute: title },
     description,
     openGraph: {
       type: "website",

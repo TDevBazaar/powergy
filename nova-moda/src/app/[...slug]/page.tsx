@@ -1,4 +1,91 @@
+import type { Metadata } from "next";
 import { StoreApp } from "@/components/StoreApp";
+import { novaSiteConfig } from "@/lib/site";
+
+interface CatchAllProps {
+  params: Promise<{ slug: string[] }>;
+}
+
+const NOINDEX_SEGMENTS = new Set([
+  "admin",
+  "carrito",
+  "pedido",
+  "favoritos",
+  "buscar",
+]);
+
+export async function generateMetadata({
+  params,
+}: CatchAllProps): Promise<Metadata> {
+  const { slug } = await params;
+  const first = (slug?.[0] ?? "").toLowerCase();
+
+  if (first === "catalogo") {
+    const title = "Catálogo de Ropa y Accesorios en La Habana, Cuba";
+    const description =
+      "Explora todo el catálogo de NOVA MODA en La Habana, Cuba: ropa de mujer, hombre, calzado y accesorios actualizados a diario con pedidos por WhatsApp.";
+    return {
+      title,
+      description,
+      keywords: [
+        "catálogo de ropa Cuba",
+        "comprar ropa online La Habana",
+        "ropa mujer y hombre Cuba",
+        "calzado y accesorios La Habana",
+        "NOVA MODA catálogo",
+      ],
+      alternates: { canonical: "/catalogo" },
+      openGraph: {
+        type: "website",
+        locale: novaSiteConfig.locale,
+        siteName: novaSiteConfig.name,
+        title: `${title} | ${novaSiteConfig.name}`,
+        description,
+        url: `${novaSiteConfig.siteUrl}/catalogo`,
+      },
+      twitter: {
+        card: "summary_large_image",
+        title: `${title} | ${novaSiteConfig.name}`,
+        description,
+      },
+    };
+  }
+
+  if (first === "contacto") {
+    const title = "Contacto y Pedidos por WhatsApp en La Habana";
+    const description =
+      "Contacta con NOVA MODA en La Habana, Cuba. Horarios de atención, envíos y pedidos directos por WhatsApp.";
+    return {
+      title,
+      description,
+      alternates: { canonical: "/contacto" },
+      openGraph: {
+        type: "website",
+        locale: novaSiteConfig.locale,
+        siteName: novaSiteConfig.name,
+        title: `${title} | ${novaSiteConfig.name}`,
+        description,
+        url: `${novaSiteConfig.siteUrl}/contacto`,
+      },
+    };
+  }
+
+  if (NOINDEX_SEGMENTS.has(first)) {
+    const labelMap: Record<string, string> = {
+      admin: "Panel de Administración",
+      carrito: "Mi Carrito",
+      pedido: "Confirmar Pedido",
+      favoritos: "Mis Favoritos",
+      buscar: "Buscar Prendas",
+    };
+    return {
+      title: labelMap[first] ?? "NOVA MODA",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  return {};
+}
 
 export default function CatchAllPage() {
   return <StoreApp />;

@@ -9,6 +9,7 @@ import {
   Twitter,
 } from "lucide-react";
 import { useMemo } from "react";
+import { NovaModaMark } from "@/components/layout/NovaModaLogo";
 import { href } from "@/lib/router";
 import { useCategories } from "@/lib/catalog";
 import { WHATSAPP_PHONE } from "@/lib/whatsapp";
@@ -37,10 +38,8 @@ export function Footer() {
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
         {/* Marca */}
         <div>
-          <div className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-foreground text-sm font-bold text-background">
-              N
-            </span>
+          <div className="flex items-center gap-2.5">
+            <NovaModaMark className="h-9 w-9 shadow-card" />
             <div className="flex flex-col leading-none">
               <span className="text-sm font-bold tracking-[0.18em]">
                 NOVA MODA
@@ -51,8 +50,8 @@ export function Footer() {
             </div>
           </div>
           <p className="mt-4 max-w-xs text-[13px] leading-relaxed text-muted-foreground">
-            Ropa y accesorios en una paleta cálida de crema, arena y camel.
-            Compra online y cierra tu pedido por WhatsApp.
+            Tienda online de ropa, calzado y accesorios en La Habana, Cuba.
+            Explora el catálogo y confirma tu pedido directo por WhatsApp.
           </p>
           <div className="mt-5 flex gap-2">
             {[Instagram, Facebook, Twitter].map((Icon, i) => (
@@ -133,12 +132,12 @@ export function Footer() {
           <p>
             Web creada por{" "}
             <a
-              href="https://tdevbazaar.github.io/Bazaar/"
+              href="https://deve-blush.vercel.app"
               target="_blank"
               rel="noopener noreferrer"
               className="font-semibold text-foreground underline-offset-4 transition hover:text-camel-deep hover:underline"
             >
-              DevBazaar
+              Deve
             </a>
           </p>
         </div>

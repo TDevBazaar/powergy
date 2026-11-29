@@ -12,11 +12,17 @@ import {
 } from "@/lib/powergy-server";
 import { normalizeHandle } from "@/lib/referral";
 import {
+  buildBreadcrumbJsonLd,
+  buildCollectionJsonLd,
+  buildSellerJsonLd,
+} from "@/lib/seo";
+import {
   buildSellerPublicationPath,
   buildSharePreviewImagePath,
   cleanPublicationTitle,
   parseSelectedProductIds,
 } from "@/lib/share";
+import { novaSiteConfig } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +60,7 @@ export async function generateMetadata({
     searchParams,
     headers(),
   ]);
-  const origin = getRequestOrigin(hdrs);
+  const origin = getRequestOrigin(hdrs) || novaSiteConfig.siteUrl;
   const cleanHandle = safeDecode(handle).trim().replace(/^@+/, "");
   const selectedIds = parseSelectedProductIds(sp.sel ?? sp.productos);
   const customTitle = cleanPublicationTitle(sp.titulo);
@@ -74,7 +80,7 @@ export async function generateMetadata({
 
   if (!seller && !isSelection) {
     return {
-      title: `Vendedor @${cleanHandle} | NOVA MODA`,
+      title: `Vendedor @${cleanHandle}`,
       robots: { index: false, follow: true },
     };
   }
@@ -95,18 +101,18 @@ export async function generateMetadata({
     title: isSelection ? customTitle : undefined,
     tab: isAffiliateView ? "afiliados" : "publicados",
   });
-  const ogImageUrl = origin ? `${origin}${ogImagePath}` : ogImagePath;
-  const fullUrl = origin ? `${origin}${sharePath}` : sharePath;
+  const ogImageUrl = `${origin}${ogImagePath}`;
+  const fullUrl = `${origin}${sharePath}`;
 
-  let title = `${sellerDisplayName} (@${resolvedHandle}) | NOVA MODA`;
+  let title = `${sellerDisplayName} (@${resolvedHandle}) · Ropa en La Habana`;
   let description =
     seller?.bio?.trim() ||
-    `Explora los ${seller?.activeProductCount ?? 0} productos de ${sellerDisplayName} (@${resolvedHandle}) en NOVA MODA.`;
+    `Explora los ${seller?.activeProductCount ?? 0} productos de ropa y accesorios de ${sellerDisplayName} (@${resolvedHandle}) en ${novaSiteConfig.name}, La Habana, Cuba.`;
 
   if (isSelection) {
     title = customTitle
-      ? `${customTitle} · ${sellerDisplayName} | NOVA MODA`
-      : `Selección de ${sellerDisplayName} (${selectedProducts.length || selectedIds.length} productos) | NOVA MODA`;
+      ? `${customTitle} · ${sellerDisplayName}`
+      : `Selección de ${sellerDisplayName} (${selectedProducts.length || selectedIds.length} productos)`;
     description =
       selectedProducts.length > 0
         ? `${selectedProducts
@@ -117,10 +123,10 @@ export async function generateMetadata({
               ? ` y ${selectedProducts.length - 4} más`
               : ""
           }`
-        : `Publicación seleccionada por ${sellerDisplayName} (@${resolvedHandle}) en NOVA MODA.`;
+        : `Publicación seleccionada por ${sellerDisplayName} (@${resolvedHandle}) en ${novaSiteConfig.name}.`;
   } else if (isAffiliateView) {
-    title = `Recomendados de ${sellerDisplayName} (@${resolvedHandle}) | NOVA MODA`;
-    description = `Productos recomendados por ${sellerDisplayName} (@${resolvedHandle}) en NOVA MODA.`;
+    title = `Recomendados de ${sellerDisplayName} (@${resolvedHandle})`;
+    description = `Prendas y accesorios recomendados por ${sellerDisplayName} (@${resolvedHandle}) en ${novaSiteConfig.name}, La Habana, Cuba.`;
   }
 
   const basePath = `/vendedor/${encodeURIComponent(resolvedHandle)}`;
@@ -130,10 +136,14 @@ export async function generateMetadata({
     description,
     alternates:
       isSelection || isAffiliateView ? undefined : { canonical: basePath },
-    robots: isSelection ? { index: false, follow: true } : undefined,
+    robots:
+      isSelection || isAffiliateView
+        ? { index: false, follow: true }
+        : undefined,
     openGraph: {
       type: "website",
-      siteName: "NOVA MODA",
+      locale: novaSiteConfig.locale,
+      siteName: novaSiteConfig.name,
       title,
       description,
       url: fullUrl,
@@ -205,5 +215,54 @@ export default async function SellerRoutePage({
     };
   }
 
-  return <StoreApp initialSellerBundle={initialSellerBundle} />;
+  const canonicalPath = seller
+    ? `/vendedor/${encodeURIComponent(seller.handle)}`
+    : null;
+  const breadcrumbJsonLd =
+    seller && canonicalPath
+      ? buildBreadcrumbJsonLd([
+          { name: "Inicio", href: "/" },
+          { name: "Catálogo", href: "/catalogo" },
+          { name: seller.displayName, href: canonicalPath },
+        ])
+      : null;
+  const sellerJsonLd =
+    seller && canonicalPath ? buildSellerJsonLd(seller, canonicalPath) : null;
+  const collectionJsonLd =
+    seller && canonicalPath && initialSellerBundle
+      ? buildCollectionJsonLd({
+          name: `Productos de ${seller.displayName} | ${novaSiteConfig.name}`,
+          description:
+            seller.bio?.trim() ||
+            `Catálogo de ${seller.displayName} en ${novaSiteConfig.name}, La Habana, Cuba.`,
+          path: canonicalPath,
+          products:
+            initialSellerBundle.selectedPublicationProducts ??
+            initialSellerBundle.products,
+        })
+      : null;
+
+  return (
+    <>
+      {breadcrumbJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+        />
+      )}
+      {sellerJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(sellerJsonLd) }}
+        />
+      )}
+      {collectionJsonLd && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(collectionJsonLd) }}
+        />
+      )}
+      <StoreApp initialSellerBundle={initialSellerBundle} />
+    </>
+  );
 }

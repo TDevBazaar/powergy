@@ -15,6 +15,7 @@ import {
   Watch,
   X,
 } from "lucide-react";
+import { NovaModaMark } from "@/components/layout/NovaModaLogo";
 import { href } from "@/lib/router";
 import { cartCount, useCategories } from "@/lib/catalog";
 import { useNova } from "@/lib/store";
@@ -95,9 +96,7 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
             <div className="flex items-center justify-between border-b border-border px-5 py-4">
               <div className="flex flex-col leading-none">
                 <span className="flex items-center gap-2">
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-foreground text-[13px] font-bold text-background">
-                    N
-                  </span>
+                  <NovaModaMark className="h-8 w-8 shadow-card" />
                   <span className="text-sm font-bold tracking-[0.18em]">
                     NOVA MODA
                   </span>
