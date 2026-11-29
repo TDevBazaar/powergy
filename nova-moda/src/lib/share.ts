@@ -123,9 +123,9 @@ export function buildSharePreviewImagePath(params: {
       qs.set(TITLE_QUERY_PARAM, title);
     }
   }
-  qs.set("v", "2");
+  qs.set("v", "3");
   const query = qs.toString();
-  return query ? `/api/share-preview?${query}` : "/api/share-preview?v=2";
+  return query ? `/api/share-preview?${query}` : "/api/share-preview?v=3";
 }
 
 export function buildWhatsAppShareUrl(text: string): string {
