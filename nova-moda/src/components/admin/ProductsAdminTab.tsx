@@ -195,7 +195,7 @@ function getRenewalStatus(
   return {
     canRenew: false,
     label: hours > 0 ? `Disponible en ${hours}h ${mins}m` : `Disponible en ${mins}m`,
-    shortLabel: hours > 0 ? `${hours}h ${mins}m` : `${mins}m`,
+    shortLabel: hours > 0 ? `${hours}h` : `${mins}m`,
   };
 }
 
@@ -1159,20 +1159,17 @@ export function ProductsAdminTab({
               !isSuperAdmin && !p.isActive && Boolean(p.moderated_at);
 
             return (
-              <article
-                key={p.id}
-                className={`group flex flex-col overflow-hidden rounded-[1.6rem] border bg-card shadow-card transition ${
-                  p.moderated_at && !p.isActive
-                    ? "border-rose-200 bg-rose-50/40"
-                    : p.isActive
-                      ? isSelected
-                        ? "border-emerald-500 ring-2 ring-emerald-500/30"
-                        : "border-border hover:border-camel/60"
-                      : "border-border/70 opacity-80"
-                }`}
-              >
-                {/* Imagen estilo catálogo NOVA MODA (3:4) */}
-                <div className="relative aspect-[3/4] w-full overflow-hidden bg-secondary">
+              <article key={p.id} className="group">
+                {/* Tarjeta todo-imagen estilo catálogo NOVA MODA (3:4) */}
+                <div
+                  className={`relative aspect-[3/4] w-full overflow-hidden rounded-[1.6rem] bg-secondary shadow-card transition ${
+                    p.moderated_at && !p.isActive
+                      ? "ring-2 ring-rose-400/80"
+                      : p.isActive && isSelected
+                        ? "ring-2 ring-emerald-500"
+                        : ""
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() =>
@@ -1188,7 +1185,9 @@ export function ProductsAdminTab({
                         alt={p.name}
                         sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
                         wrapperClassName="h-full w-full"
-                        className="transition-transform duration-500 group-hover:scale-105"
+                        className={`transition-transform duration-500 group-hover:scale-[1.06] ${
+                          !p.isActive ? "opacity-65 grayscale-[30%]" : ""
+                        }`}
                       />
                     ) : (
                       <span className="flex h-full w-full items-center justify-center text-xs font-semibold text-muted-foreground">
@@ -1197,11 +1196,32 @@ export function ProductsAdminTab({
                     )}
                   </button>
 
-                  {/* Badges superiores izquierda */}
-                  <div className="pointer-events-none absolute left-2.5 top-2.5 right-10 flex flex-wrap items-center gap-1">
+                  {/* Degradado inferior sutil para contraste de los botones */}
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/45 via-black/15 to-transparent" />
+
+                  {/* Arriba izquierda: selector masivo + insignias */}
+                  <div className="absolute left-2.5 top-2.5 right-22 flex flex-wrap items-center gap-1">
+                    {canShare && (
+                      <label
+                        title={
+                          renewal.canRenew
+                            ? "Seleccionar para compartir o renovar"
+                            : `Seleccionar para compartir (${renewal.label})`
+                        }
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-background/90 shadow-card backdrop-blur transition hover:scale-105"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectProduct(p.id)}
+                          aria-label={`Seleccionar ${p.name}`}
+                          className="h-3.5 w-3.5 cursor-pointer accent-[#8F6A4B]"
+                        />
+                      </label>
+                    )}
                     {!p.isActive && (
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold shadow-xs ${
+                        className={`pointer-events-none rounded-full px-2 py-0.5 text-[10px] font-bold shadow-xs ${
                           p.moderated_at
                             ? "bg-rose-600 text-white"
                             : "bg-zinc-900/85 text-white"
@@ -1211,175 +1231,48 @@ export function ProductsAdminTab({
                       </span>
                     )}
                     {hasDiscount ? (
-                      <span className="rounded-full bg-[#B3402E] px-2 py-0.5 text-[10px] font-bold text-[#FBF6EE] shadow-xs tabular-nums">
+                      <span className="pointer-events-none rounded-full bg-[#B3402E] px-2 py-0.5 text-[10px] font-bold text-[#FBF6EE] shadow-xs tabular-nums">
                         -{Math.round(p.discount_percent!)}%
                       </span>
                     ) : p.oferta ? (
-                      <span className="rounded-full bg-[#B3402E] px-2 py-0.5 text-[10px] font-bold text-[#FBF6EE] shadow-xs">
+                      <span className="pointer-events-none rounded-full bg-[#B3402E] px-2 py-0.5 text-[10px] font-bold text-[#FBF6EE] shadow-xs">
                         Oferta
                       </span>
                     ) : null}
                     {(p.top_ventas || p.top_rank !== null) && (
-                      <span className="inline-flex items-center gap-0.5 rounded-full bg-camel px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                      <span className="pointer-events-none inline-flex items-center gap-0.5 rounded-full bg-camel px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
                         <Sparkles className="h-2.5 w-2.5" />
                         Top
                       </span>
                     )}
                     {commLabel && (
-                      <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-700/95 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                      <span className="pointer-events-none inline-flex items-center gap-0.5 rounded-full bg-emerald-700/95 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
                         <Handshake className="h-2.5 w-2.5" />
                         {commLabel}
                       </span>
                     )}
                   </div>
 
-                  {/* Selector de publicación / renovación masiva */}
-                  {canShare && (
-                    <label
-                      title={
-                        renewal.canRenew
-                          ? "Seleccionar para compartir o renovar"
-                          : `Seleccionar para compartir (${renewal.label})`
-                      }
-                      className="absolute right-2.5 top-2.5 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-background/90 shadow-card backdrop-blur transition hover:scale-105"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => toggleSelectProduct(p.id)}
-                        aria-label={`Seleccionar ${p.name}`}
-                        className="h-3.5 w-3.5 cursor-pointer accent-[#8F6A4B]"
-                      />
-                    </label>
-                  )}
-
-                  {/* Chip inferior de estado de renovación 24h */}
-                  {canShare && (
-                    <span
-                      className={`pointer-events-none absolute bottom-2.5 left-2.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold shadow-xs backdrop-blur ${
-                        renewal.canRenew
-                          ? "bg-emerald-600/95 text-white"
-                          : "bg-foreground/75 text-background"
-                      }`}
-                    >
-                      <Clock className="h-2.5 w-2.5" />
-                      {renewal.canRenew ? "Listo para renovar" : renewal.shortLabel}
-                    </span>
-                  )}
-                </div>
-
-                {/* Cuerpo estilo catálogo */}
-                <div className="flex flex-1 flex-col justify-between p-3 sm:p-3.5">
-                  <div>
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="truncate text-[10.5px] font-bold uppercase tracking-wider text-camel-deep">
-                        {p.category}
-                      </span>
-                      {p.brand && (
-                        <span className="truncate text-[10.5px] text-muted-foreground">
-                          {p.brand}
-                        </span>
-                      )}
-                    </div>
-
-                    <p className="mt-1 line-clamp-2 text-xs font-semibold leading-snug text-foreground sm:text-sm">
-                      {p.name}
-                    </p>
-
-                    {isSuperAdmin && p.owner && (
-                      <p className="mt-1 inline-flex max-w-full items-center gap-1 text-[10.5px] font-medium text-muted-foreground">
-                        <Store className="h-3 w-3 shrink-0" />
-                        <span className="truncate">{p.owner.displayName}</span>
-                      </p>
-                    )}
-
-                    {p.moderation_reason && (
-                      <p className="mt-1.5 inline-flex items-start gap-1 rounded-lg bg-rose-50 px-2 py-1 text-[10.5px] font-semibold text-rose-700">
-                        <ShieldAlert className="mt-0.5 h-3 w-3 shrink-0" />
-                        <span className="line-clamp-2">{p.moderation_reason}</span>
-                      </p>
-                    )}
-
-                    <div className="mt-2 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                      <span
-                        className={`text-sm font-bold tabular-nums sm:text-[15px] ${
-                          hasDiscount
-                            ? "text-[#B3402E]"
-                            : effectivePrice > 0
-                              ? "text-foreground"
-                              : "text-camel-deep"
-                        }`}
-                      >
-                        {formatPriceLabel(effectivePrice)}
-                      </span>
-                      {hasDiscount && (
-                        <span className="text-[11px] text-muted-foreground line-through tabular-nums">
-                          {formatPrice(origPrice)}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Acciones de administración: Renovar · Editar · Compartir · Eliminar */}
-                  <div className="mt-3 grid grid-cols-2 gap-1.5 border-t border-border/70 pt-2.5">
-                    <button
-                      type="button"
-                      onClick={() => void handleRenew("selected", [p.id])}
-                      disabled={
-                        !renewal.canRenew || Boolean(renewingMode) || isSuspended
-                      }
-                      title={
-                        renewal.canRenew
-                          ? "Subir este anuncio arriba (cada 24h)"
-                          : renewal.label
-                      }
-                      className={`inline-flex h-8 items-center justify-center gap-1 rounded-xl px-2 text-[11px] font-semibold transition ${
-                        renewal.canRenew && !isSuspended
-                          ? "border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                          : "border border-border bg-secondary/40 text-muted-foreground opacity-65"
-                      }`}
-                    >
-                      {renewingMode === p.id ? (
-                        <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
-                      ) : renewal.canRenew ? (
-                        <ArrowUpCircle className="h-3 w-3 shrink-0" />
-                      ) : (
-                        <Clock className="h-3 w-3 shrink-0" />
-                      )}
-                      <span className="truncate">{renewal.shortLabel}</span>
-                    </button>
-
+                  {/* Arriba derecha: botones circulares Editar + Eliminar/Restaurar */}
+                  <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => openEdit(p)}
                       disabled={isSuspended}
+                      aria-label={`Editar ${p.name}`}
                       title="Editar producto"
-                      className="inline-flex h-8 items-center justify-center gap-1 rounded-xl border border-border bg-card px-2 text-[11px] font-semibold text-foreground transition hover:border-camel hover:bg-secondary disabled:opacity-50"
+                      className="flex h-8.5 w-8.5 items-center justify-center rounded-full bg-background/90 text-foreground shadow-card backdrop-blur transition hover:scale-105 hover:text-camel-deep disabled:opacity-45"
                     >
-                      <Pencil className="h-3 w-3 shrink-0" />
-                      <span className="truncate">Editar</span>
+                      <Pencil className="h-3.5 w-3.5" />
                     </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setSharingProduct(p)}
-                      disabled={!canShare}
-                      title={
-                        canShare
-                          ? "Compartir por WhatsApp o Facebook"
-                          : "Activa el producto para poder compartirlo"
-                      }
-                      className="inline-flex h-8 items-center justify-center gap-1 rounded-xl border border-camel/40 bg-secondary px-2 text-[11px] font-semibold text-foreground transition hover:bg-accent disabled:opacity-45"
-                    >
-                      <Share2 className="h-3 w-3 shrink-0 text-camel-deep" />
-                      <span className="truncate">Compartir</span>
-                    </button>
-
                     <button
                       type="button"
                       onClick={() => void handleToggleActive(p)}
                       disabled={
                         togglingId === p.id || isSuspended || cannotRestore
+                      }
+                      aria-label={
+                        p.isActive ? `Eliminar ${p.name}` : `Restaurar ${p.name}`
                       }
                       title={
                         p.isActive
@@ -1388,24 +1281,117 @@ export function ProductsAdminTab({
                             ? "Retirado por moderación"
                             : "Restaurar en la tienda"
                       }
-                      className={`inline-flex h-8 items-center justify-center gap-1 rounded-xl border px-2 text-[11px] font-semibold transition disabled:opacity-40 ${
+                      className={`flex h-8.5 w-8.5 items-center justify-center rounded-full shadow-card backdrop-blur transition hover:scale-105 disabled:opacity-40 ${
                         p.isActive
-                          ? "border-rose-200 bg-rose-50/70 text-rose-700 hover:bg-rose-100"
-                          : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                          ? "bg-background/90 text-rose-600 hover:bg-rose-600 hover:text-white"
+                          : "bg-emerald-600 text-white hover:bg-emerald-700"
                       }`}
                     >
                       {togglingId === p.id ? (
-                        <Loader2 className="h-3 w-3 shrink-0 animate-spin" />
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
                       ) : p.isActive ? (
-                        <Trash2 className="h-3 w-3 shrink-0" />
+                        <Trash2 className="h-3.5 w-3.5" />
                       ) : (
-                        <RotateCcw className="h-3 w-3 shrink-0" />
+                        <RotateCcw className="h-3.5 w-3.5" />
                       )}
-                      <span className="truncate">
-                        {p.isActive ? "Eliminar" : "Restaurar"}
-                      </span>
                     </button>
                   </div>
+
+                  {/* Abajo dentro de la imagen: Compartir (píldora) + Renovar (circular) */}
+                  <div className="absolute inset-x-2.5 bottom-2.5 flex items-center gap-1.5 sm:inset-x-3 sm:bottom-3 sm:gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSharingProduct(p)}
+                      disabled={!canShare}
+                      title={
+                        canShare
+                          ? "Compartir por WhatsApp o Facebook"
+                          : "Restaura el producto para compartirlo"
+                      }
+                      className="flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground shadow-card transition hover:bg-foreground/90 disabled:bg-zinc-900/60 disabled:opacity-60 sm:h-10 sm:text-sm"
+                    >
+                      <Share2 className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                      <span className="truncate">Compartir</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleRenew("selected", [p.id])}
+                      disabled={
+                        !renewal.canRenew || Boolean(renewingMode) || isSuspended
+                      }
+                      aria-label={
+                        renewal.canRenew
+                          ? `Renovar ${p.name}`
+                          : `Renovación de ${p.name}: ${renewal.label}`
+                      }
+                      title={
+                        renewal.canRenew
+                          ? "Renovar anuncio (subir arriba, cada 24h)"
+                          : renewal.label
+                      }
+                      className={`flex h-9 shrink-0 items-center justify-center rounded-full shadow-card backdrop-blur transition sm:h-10 ${
+                        renewal.canRenew && !isSuspended
+                          ? "w-9 bg-emerald-600 text-white hover:scale-105 hover:bg-emerald-700 sm:w-10"
+                          : canShare
+                            ? "gap-1 bg-background/90 px-2.5 text-[10.5px] font-bold text-foreground/80 opacity-90"
+                            : "w-9 bg-background/80 text-muted-foreground opacity-60 sm:w-10"
+                      }`}
+                    >
+                      {renewingMode === p.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : renewal.canRenew ? (
+                        <ArrowUpCircle className="h-4 w-4" />
+                      ) : canShare ? (
+                        <>
+                          <Clock className="h-3 w-3 shrink-0" />
+                          <span className="tabular-nums">{renewal.shortLabel}</span>
+                        </>
+                      ) : (
+                        <Clock className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Pie mínimo igual al catálogo: solo nombre y precio */}
+                <div className="mt-2.5 px-1">
+                  <p className="truncate text-sm font-medium text-foreground">
+                    {p.name}
+                  </p>
+
+                  <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                    <span
+                      className={`text-sm font-semibold tabular-nums ${
+                        hasDiscount
+                          ? "text-[#B3402E]"
+                          : effectivePrice > 0
+                            ? "text-foreground"
+                            : "text-camel-deep"
+                      }`}
+                    >
+                      {formatPriceLabel(effectivePrice)}
+                    </span>
+                    {hasDiscount && (
+                      <span className="text-xs text-muted-foreground line-through tabular-nums">
+                        {formatPrice(origPrice)}
+                      </span>
+                    )}
+                  </div>
+
+                  {isSuperAdmin && p.owner && (
+                    <p className="mt-0.5 inline-flex max-w-full items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                      <Store className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{p.owner.displayName}</span>
+                    </p>
+                  )}
+
+                  {p.moderation_reason && (
+                    <p className="mt-0.5 inline-flex max-w-full items-center gap-1 text-[10.5px] font-semibold text-rose-700">
+                      <ShieldAlert className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{p.moderation_reason}</span>
+                    </p>
+                  )}
                 </div>
               </article>
             );
