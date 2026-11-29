@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { StoreApp } from "@/components/StoreApp";
@@ -9,6 +10,8 @@ import { buildSharePreviewImagePath } from "@/lib/share";
 import { novaSiteConfig } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
+
+const getProduct = cache((slug: string) => fetchProductServerSide(slug));
 
 interface ProductPageProps {
   params: Promise<{ slug: string }>;
@@ -28,7 +31,7 @@ export async function generateMetadata({
   const { slug } = await params;
   const cleanSlug = safeDecode(slug);
   const [product, hdrs] = await Promise.all([
-    fetchProductServerSide(cleanSlug),
+    getProduct(cleanSlug),
     headers(),
   ]);
   const origin = getRequestOrigin(hdrs) || novaSiteConfig.siteUrl;
@@ -43,7 +46,7 @@ export async function generateMetadata({
 
   const priceText = formatPriceLabel(product.price);
   const description =
-    product.description?.trim().slice(0, 155) ||
+    product.description?.replace(/\s+/g, " ").trim().slice(0, 155) ||
     `${product.name} (${priceText}) disponible en ${novaSiteConfig.name}, tienda de ropa en La Habana, Cuba. Compra online y confirma por WhatsApp.`;
   const canonicalPath = `/producto/${encodeURIComponent(product.slug || product.id)}`;
   const ogImagePath = buildSharePreviewImagePath({
@@ -96,7 +99,7 @@ export default async function ProductDetailRoutePage({
 }: ProductPageProps) {
   const { slug } = await params;
   const cleanSlug = safeDecode(slug);
-  const initialProduct = await fetchProductServerSide(cleanSlug);
+  const initialProduct = await getProduct(cleanSlug);
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
     { name: "Inicio", href: "/" },

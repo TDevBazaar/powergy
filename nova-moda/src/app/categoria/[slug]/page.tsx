@@ -69,11 +69,21 @@ export async function generateMetadata({
       title: `${title} | ${novaSiteConfig.name}`,
       description,
       url: fullUrl,
+      images: [
+        {
+          url: `${origin}/opengraph-image`,
+          width: 1200,
+          height: 630,
+          type: "image/png",
+          alt: `${title} | ${novaSiteConfig.name}`,
+        },
+      ],
     },
     twitter: {
       card: "summary_large_image",
       title: `${title} | ${novaSiteConfig.name}`,
       description,
+      images: [`${origin}/opengraph-image`],
     },
   };
 }

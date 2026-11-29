@@ -106,7 +106,7 @@ export async function generateMetadata({
 
   let title = `${sellerDisplayName} (@${resolvedHandle}) · Ropa en La Habana`;
   let description =
-    seller?.bio?.trim() ||
+    seller?.bio?.replace(/\s+/g, " ").trim() ||
     `Explora los ${seller?.activeProductCount ?? 0} productos de ropa y accesorios de ${sellerDisplayName} (@${resolvedHandle}) en ${novaSiteConfig.name}, La Habana, Cuba.`;
 
   if (isSelection) {

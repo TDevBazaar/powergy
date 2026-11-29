@@ -5,8 +5,18 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
       {
-        userAgent: "*",
+        userAgent: [
+          "WhatsApp",
+          "facebookexternalhit",
+          "Facebot",
+          "Twitterbot",
+          "TelegramBot",
+        ],
         allow: "/",
+      },
+      {
+        userAgent: "*",
+        allow: ["/", "/api/share-preview", "/api/order-preview/"],
         disallow: [
           "/api/",
           "/admin",
@@ -14,7 +24,6 @@ export default function robots(): MetadataRoute.Robots {
           "/pedido",
           "/favoritos",
           "/buscar",
-          "/p/",
           "/auth/",
         ],
       },

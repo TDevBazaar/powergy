@@ -65,11 +65,21 @@ export async function generateMetadata({
         title: `${title} | ${novaSiteConfig.name}`,
         description,
         url: `${novaSiteConfig.siteUrl}/catalogo`,
+        images: [
+          {
+            url: `${novaSiteConfig.siteUrl}/opengraph-image`,
+            width: 1200,
+            height: 630,
+            type: "image/png",
+            alt: `${title} | ${novaSiteConfig.name}`,
+          },
+        ],
       },
       twitter: {
         card: "summary_large_image",
         title: `${title} | ${novaSiteConfig.name}`,
         description,
+        images: [`${novaSiteConfig.siteUrl}/opengraph-image`],
       },
     };
   }
@@ -89,6 +99,21 @@ export async function generateMetadata({
         title: `${title} | ${novaSiteConfig.name}`,
         description,
         url: `${novaSiteConfig.siteUrl}/contacto`,
+        images: [
+          {
+            url: `${novaSiteConfig.siteUrl}/opengraph-image`,
+            width: 1200,
+            height: 630,
+            type: "image/png",
+            alt: `${title} | ${novaSiteConfig.name}`,
+          },
+        ],
+      },
+      twitter: {
+        card: "summary_large_image",
+        title: `${title} | ${novaSiteConfig.name}`,
+        description,
+        images: [`${novaSiteConfig.siteUrl}/opengraph-image`],
       },
     };
   }
