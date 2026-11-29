@@ -12,6 +12,7 @@ interface PaginationControlsProps {
   disabled?: boolean;
   itemLabel?: string;
   className?: string;
+  scrollToTop?: boolean;
 }
 
 function buildPages(current: number, total: number): (number | "ellipsis")[] {
@@ -41,8 +42,18 @@ export function PaginationControls({
   disabled = false,
   itemLabel = "productos",
   className,
+  scrollToTop = true,
 }: PaginationControlsProps) {
   if (totalPages <= 1) return null;
+
+  const handleSelectPage = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    if (clamped === page) return;
+    onPageChange(clamped);
+    if (scrollToTop && typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
 
   const pages = buildPages(page, totalPages);
   const from = (page - 1) * pageSize + 1;
@@ -69,7 +80,7 @@ export function PaginationControls({
         <button
           type="button"
           disabled={disabled || page <= 1}
-          onClick={() => onPageChange(page - 1)}
+          onClick={() => handleSelectPage(page - 1)}
           aria-label="Página anterior"
           className="flex h-10 items-center gap-1 rounded-full border border-input bg-card px-3.5 text-xs font-medium transition hover:border-camel disabled:pointer-events-none disabled:opacity-45"
         >
@@ -90,7 +101,7 @@ export function PaginationControls({
               key={entry}
               type="button"
               disabled={disabled}
-              onClick={() => onPageChange(entry)}
+              onClick={() => handleSelectPage(entry)}
               aria-current={entry === page ? "page" : undefined}
               className={cn(
                 "flex h-10 min-w-10 items-center justify-center rounded-full px-3 text-xs font-semibold transition",
@@ -107,7 +118,7 @@ export function PaginationControls({
         <button
           type="button"
           disabled={disabled || page >= totalPages}
-          onClick={() => onPageChange(page + 1)}
+          onClick={() => handleSelectPage(page + 1)}
           aria-label="Página siguiente"
           className="flex h-10 items-center gap-1 rounded-full border border-input bg-card px-3.5 text-xs font-medium transition hover:border-camel disabled:pointer-events-none disabled:opacity-45"
         >

@@ -873,18 +873,11 @@ export function ProductsAdminTab({
       )}
 
       {/* Barra de renovación de anuncios cada 24h */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-950">
-            <ArrowUpCircle className="h-4 w-4 text-emerald-600" />
-            Renovar anuncios y volver arriba (cada 24h)
-          </p>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-emerald-900/80">
-            Los productos se muestran por fecha de publicación o renovación.
-            Renueva tus anuncios elegibles cada 24 horas para subirlos de nuevo
-            al inicio del catálogo.
-          </p>
-        </div>
+      <div className="flex flex-col gap-2.5 rounded-2xl border border-emerald-200/80 bg-emerald-50/50 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+        <p className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-950">
+          <ArrowUpCircle className="h-4 w-4 shrink-0 text-emerald-600" />
+          Renovar anuncios y volver arriba (cada 24h)
+        </p>
         <div className="flex flex-wrap items-center gap-2">
           {activeOnPage.length > 0 && (
             <button
@@ -983,10 +976,10 @@ export function ProductsAdminTab({
             <button
               type="button"
               onClick={() => onSharePublication(selectedActiveIds)}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-camel/40 bg-secondary px-3.5 text-xs font-semibold text-foreground transition hover:bg-accent"
+              className="inline-flex h-10 min-w-0 max-w-full items-center gap-1.5 rounded-full border border-camel/40 bg-secondary px-3.5 text-xs font-semibold text-foreground transition hover:bg-accent"
             >
-              <Share2 className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">
+              <Share2 className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
                 {selectedActiveIds.length > 0
                   ? `Publicar (${selectedActiveIds.length})`
                   : "Compartir catálogo"}
