@@ -2,17 +2,14 @@
 
 import {
   Clock,
-  Facebook,
-  Instagram,
   MessageCircle,
   ShieldCheck,
-  Twitter,
 } from "lucide-react";
 import { useMemo } from "react";
 import { NovaModaMark } from "@/components/layout/NovaModaLogo";
 import { href } from "@/lib/router";
 import { useCategories } from "@/lib/catalog";
-import { WHATSAPP_PHONE } from "@/lib/whatsapp";
+import { WHATSAPP_PHONE, whatsappUrl } from "@/lib/whatsapp";
 
 const HELP_LINKS = [
   { label: "Favoritos", to: "/favoritos" },
@@ -53,16 +50,19 @@ export function Footer() {
             Tienda online de ropa, calzado y accesorios en La Habana, Cuba.
             Explora el catálogo y confirma tu pedido directo por WhatsApp.
           </p>
-          <div className="mt-5 flex gap-2">
-            {[Instagram, Facebook, Twitter].map((Icon, i) => (
-              <span
-                key={i}
-                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-card text-muted-foreground shadow-card transition hover:text-camel-deep"
-                aria-label="Red social"
-              >
-                <Icon className="h-4 w-4" />
-              </span>
-            ))}
+          <div className="mt-5 flex flex-wrap gap-2">
+            <a
+              href={whatsappUrl(
+                "Hola NOVA MODA, quiero consultar sobre las prendas disponibles."
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Escribir a NOVA MODA por WhatsApp"
+              className="inline-flex h-9 items-center gap-2 rounded-full bg-card px-3.5 text-xs font-semibold text-foreground shadow-card transition hover:text-camel-deep"
+            >
+              <MessageCircle className="h-4 w-4 text-camel-deep" />
+              WhatsApp directo
+            </a>
           </div>
         </div>
 

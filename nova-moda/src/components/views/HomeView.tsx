@@ -31,9 +31,8 @@ export function HomeView() {
               Ropa y accesorios que abrazan tu estilo
             </h1>
             <p className="mt-4 max-w-md text-[15px] leading-relaxed text-muted-foreground">
-              Punto suave, gabardinas y complementos en una paleta cálida de
-              crema, arena y camel. Explora la colección y cierra tu pedido
-              por WhatsApp.
+              Moda para mujer y hombre, calzado y accesorios en La Habana, Cuba.
+              Explora la colección y confirma tu pedido directo por WhatsApp.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
               <Button
@@ -64,7 +63,7 @@ export function HomeView() {
               <LazyImage
                 src="/images/products/30cae5992ef4.jpg"
                 alt="Editorial de moda NOVA MODA"
-                sizes="(max-width: 640px) 92vw, 448px"
+                sizes="(max-width: 640px) calc(100vw - 80px), 448px"
                 priority
                 wrapperClassName="h-full w-full"
               />
@@ -139,7 +138,7 @@ export function HomeView() {
 
       {/* ── Lo más popular hoy ───────────────────────────────── */}
       <section className="mt-14">
-        <SectionTitle title="The most popular clothes today" />
+        <SectionTitle title="Lo más popular hoy" />
         <button
           type="button"
           onClick={() => {

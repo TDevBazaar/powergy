@@ -1,10 +1,21 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import { StoreApp } from "@/components/StoreApp";
 import { novaSiteConfig } from "@/lib/site";
 
 interface CatchAllProps {
   params: Promise<{ slug: string[] }>;
 }
+
+const VALID_SPA_ROOTS = new Set([
+  "catalogo",
+  "contacto",
+  "admin",
+  "carrito",
+  "pedido",
+  "favoritos",
+  "buscar",
+]);
 
 const NOINDEX_SEGMENTS = new Set([
   "admin",
@@ -14,11 +25,23 @@ const NOINDEX_SEGMENTS = new Set([
   "buscar",
 ]);
 
+function isValidCatchAllSlug(slug?: string[]): boolean {
+  if (!slug || slug.length !== 1) return false;
+  return VALID_SPA_ROOTS.has(slug[0].toLowerCase());
+}
+
 export async function generateMetadata({
   params,
 }: CatchAllProps): Promise<Metadata> {
   const { slug } = await params;
-  const first = (slug?.[0] ?? "").toLowerCase();
+  if (!isValidCatchAllSlug(slug)) {
+    return {
+      title: "Página no encontrada",
+      robots: { index: false, follow: false },
+    };
+  }
+
+  const first = slug[0].toLowerCase();
 
   if (first === "catalogo") {
     const title = "Catálogo de Ropa y Accesorios en La Habana, Cuba";
@@ -87,6 +110,10 @@ export async function generateMetadata({
   return {};
 }
 
-export default function CatchAllPage() {
+export default async function CatchAllPage({ params }: CatchAllProps) {
+  const { slug } = await params;
+  if (!isValidCatchAllSlug(slug)) {
+    notFound();
+  }
   return <StoreApp />;
 }

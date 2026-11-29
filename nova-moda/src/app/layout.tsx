@@ -1,19 +1,14 @@
 import type { Metadata, Viewport } from "next";
-import { Geist_Mono, Poppins } from "next/font/google";
+import { Poppins } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 import { buildClothingStoreJsonLd, buildWebSiteJsonLd } from "@/lib/seo";
 import { novaSiteConfig } from "@/lib/site";
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
 const poppins = Poppins({
   variable: "--font-poppins",
   subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700"],
+  weight: ["400", "500", "600", "700"],
   display: "swap",
 });
 
@@ -107,7 +102,7 @@ export default function RootLayout({
   return (
     <html lang={novaSiteConfig.language} suppressHydrationWarning>
       <body
-        className={`${poppins.variable} ${geistMono.variable} antialiased bg-background text-foreground font-sans`}
+        className={`${poppins.variable} antialiased bg-background text-foreground font-sans`}
       >
         <script
           type="application/ld+json"
