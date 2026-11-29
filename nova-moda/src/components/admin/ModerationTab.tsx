@@ -189,14 +189,15 @@ export function ModerationTab({
 
   const handleConfirmHide = async () => {
     if (!hideTarget) return;
-    if (hideReason.trim().length < 3) {
-      toast.error("Indica el motivo del retiro (mínimo 3 caracteres).");
+    const cleanReason = hideReason.trim();
+    if (cleanReason.length < 3 || cleanReason.length > 500) {
+      toast.error("El motivo del retiro debe tener entre 3 y 500 caracteres.");
       return;
     }
     setSavingHide(true);
     try {
       await hideProductModeration(token, hideTarget.id, {
-        reason: hideReason.trim(),
+        reason: cleanReason,
         warnSeller: hideWarnSeller,
       });
       toast.success("Anuncio retirado y vendedor notificado");
@@ -239,8 +240,22 @@ export function ModerationTab({
 
   const handleApplySellerAction = async () => {
     if (!sellerTarget) return;
-    if (actionReason.trim().length < 3) {
-      toast.error("Escribe el motivo o mensaje para el vendedor.");
+    const cleanReason = actionReason.trim();
+    if (cleanReason.length < 3 || cleanReason.length > 500) {
+      toast.error("El motivo o mensaje debe tener entre 3 y 500 caracteres.");
+      return;
+    }
+    const cleanTitle = actionTitle.trim();
+    if (cleanTitle.length > 160) {
+      toast.error("El título opcional no puede superar los 160 caracteres.");
+      return;
+    }
+    const parsedHours = Number.parseInt(durationHours, 10);
+    if (
+      sellerAction === "suspend" &&
+      (!Number.isFinite(parsedHours) || parsedHours < 1 || parsedHours > 8760)
+    ) {
+      toast.error("La duración de la suspensión debe estar entre 1 y 8760 horas.");
       return;
     }
 
@@ -248,12 +263,9 @@ export function ModerationTab({
     try {
       await applySellerModerationAction(token, sellerTarget.id, {
         action: sellerAction,
-        title: actionTitle.trim() || undefined,
-        reason: actionReason.trim(),
-        durationHours:
-          sellerAction === "suspend"
-            ? Math.max(1, Number.parseInt(durationHours, 10) || 72)
-            : undefined,
+        title: cleanTitle || undefined,
+        reason: cleanReason,
+        durationHours: sellerAction === "suspend" ? parsedHours : undefined,
         hideActiveProducts:
           sellerAction === "suspend" ? hideActiveProducts : sellerAction === "ban",
       });
@@ -669,6 +681,7 @@ export function ModerationTab({
             </label>
             <textarea
               rows={3}
+              maxLength={500}
               value={hideReason}
               onChange={(e) => setHideReason(e.target.value)}
               placeholder="Ej. Producto prohibido, precio engañoso, foto no corresponde al artículo..."
@@ -764,6 +777,7 @@ export function ModerationTab({
               </label>
               <input
                 type="text"
+                maxLength={160}
                 value={actionTitle}
                 onChange={(e) => setActionTitle(e.target.value)}
                 placeholder="Ej. Aviso sobre publicaciones duplicadas"
@@ -807,6 +821,7 @@ export function ModerationTab({
             </label>
             <textarea
               rows={3}
+              maxLength={500}
               value={actionReason}
               onChange={(e) => setActionReason(e.target.value)}
               placeholder="Explica claramente el motivo o instrucción al vendedor..."

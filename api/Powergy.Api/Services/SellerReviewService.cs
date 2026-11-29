@@ -87,21 +87,15 @@ public sealed class SellerReviewService(
             r => (r.Closed, r.Cancelled));
 
         var unownedClosed = 0;
-        var unownedCancelled = 0;
         if (hasAnyAdmin)
         {
-            var unownedSummary = await db.CustomerOrders
+            unownedClosed = await db.CustomerOrders
                 .AsNoTracking()
-                .Where(o =>
-                    o.OwnerAdminUserId == null
-                    && (o.Store == StoreKeys.Deve || o.Store == StoreKeys.NovaModa)
-                    && (o.Status == CustomerOrderStatuses.Closed || o.Status == CustomerOrderStatuses.Cancelled))
-                .GroupBy(o => o.Status)
-                .Select(g => new { Status = g.Key, Count = g.Count() })
-                .ToListAsync(cancellationToken);
-
-            unownedClosed = unownedSummary.FirstOrDefault(x => x.Status == CustomerOrderStatuses.Closed)?.Count ?? 0;
-            unownedCancelled = unownedSummary.FirstOrDefault(x => x.Status == CustomerOrderStatuses.Cancelled)?.Count ?? 0;
+                .CountAsync(
+                    o => o.OwnerAdminUserId == null
+                        && (o.Store == StoreKeys.Deve || o.Store == StoreKeys.NovaModa)
+                        && o.Status == CustomerOrderStatuses.Closed,
+                    cancellationToken);
         }
 
         var result = new Dictionary<Guid, SellerReputationSummaryResponse>(distinctSellers.Length);
@@ -114,8 +108,9 @@ public sealed class SellerReviewService(
                 ? o
                 : (Closed: 0, Cancelled: 0);
 
-            var closedCount = ord.Closed + (seller.Role == UserRoles.Admin ? unownedClosed : 0);
-            var cancelledCount = ord.Cancelled + (seller.Role == UserRoles.Admin ? unownedCancelled : 0);
+            var isAdmin = seller.Role == UserRoles.Admin;
+            var closedCount = ord.Closed + (isAdmin ? unownedClosed : 0);
+            var cancelledCount = ord.Cancelled;
 
             result[seller.Id] = SellerReputationSummaryResponse.Compute(
                 rev.Avg,
@@ -126,7 +121,8 @@ public sealed class SellerReviewService(
                 seller.WarningCount,
                 hasProfilePhoto: !string.IsNullOrWhiteSpace(seller.AvatarUrl),
                 hasWhatsApp: !string.IsNullOrWhiteSpace(seller.WhatsAppPhone),
-                joinedAtUtc: DateTime.SpecifyKind(seller.CreatedAt, DateTimeKind.Utc));
+                joinedAtUtc: DateTime.SpecifyKind(seller.CreatedAt, DateTimeKind.Utc),
+                isSuperAdmin: isAdmin);
         }
 
         return result;
@@ -230,6 +226,7 @@ public sealed class SellerReviewService(
     {
         var reviewer = await actors.GetRequiredActorAsync(cancellationToken);
         reviewer.EnsureNotSuspended();
+        reviewer.EnsureProfileComplete("calificar cuentas");
 
         var resolvedStore = StoreKeys.Resolve(request.Store ?? StoreKeys.Deve);
         if (!StoreKeys.IsMarketplace(resolvedStore))

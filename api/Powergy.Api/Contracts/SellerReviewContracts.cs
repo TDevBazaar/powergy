@@ -33,7 +33,8 @@ public sealed record SellerReputationSummaryResponse(
         int warningCount,
         bool hasProfilePhoto,
         bool hasWhatsApp,
-        DateTime joinedAtUtc)
+        DateTime joinedAtUtc,
+        bool isSuperAdmin = false)
     {
         var cleanReviews = Math.Max(0, reviewCount);
         var cleanVerified = Math.Clamp(verifiedReviewCount, 0, cleanReviews);
@@ -48,6 +49,21 @@ public sealed record SellerReputationSummaryResponse(
         int? completionRate = totalFinishedOrders > 0
             ? (int)Math.Round(cleanSales * 100.0 / totalFinishedOrders, MidpointRounding.AwayFromZero)
             : null;
+
+        if (isSuperAdmin)
+        {
+            return new SellerReputationSummaryResponse(
+                cleanAvg,
+                cleanReviews,
+                cleanVerified,
+                cleanSales,
+                cleanCancelled,
+                completionRate,
+                100,
+                FidelityLevels.Destacada,
+                "Alta fidelidad",
+                0);
+        }
 
         // Suavizado bayesiano del cumplimiento para que 1 o 2 pedidos cancelados
         // de prueba/cliente en una cuenta nueva no desplomen su puntaje.

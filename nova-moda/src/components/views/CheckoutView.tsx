@@ -41,12 +41,10 @@ import {
   resolveActiveReferralForCheckout,
 } from "@/lib/referral";
 import { href, navigate } from "@/lib/router";
-import { useNova } from "@/lib/store";
+import { MAX_ORDER_LINES, useNova } from "@/lib/store";
 import { getSupabaseClient } from "@/lib/supabase";
 import type { CartLine } from "@/lib/types";
 import { whatsappUrl } from "@/lib/whatsapp";
-
-const MAX_ORDER_LINES = 30;
 
 interface SellerOrderGroup {
   key: string;

@@ -9,6 +9,10 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import type { CartItem } from "./types";
 
+/** Límites alineados con el API: 1..99 unidades por línea y máximo 20 productos distintos por pedido. */
+export const MAX_QTY_PER_LINE = 99;
+export const MAX_ORDER_LINES = 20;
+
 interface NovaState {
   cart: CartItem[];
   favorites: string[];
@@ -29,6 +33,10 @@ export const useNova = create<NovaState>()(
 
       addToCart: (item) =>
         set((state) => {
+          const safeQty = Math.min(
+            MAX_QTY_PER_LINE,
+            Math.max(1, Math.round(item.qty))
+          );
           const existing = state.cart.find(
             (line) => line.productId === item.productId
           );
@@ -36,12 +44,15 @@ export const useNova = create<NovaState>()(
             return {
               cart: state.cart.map((line) =>
                 line.productId === item.productId
-                  ? { ...line, qty: line.qty + item.qty }
+                  ? {
+                      ...line,
+                      qty: Math.min(MAX_QTY_PER_LINE, line.qty + safeQty),
+                    }
                   : line
               ),
             };
           }
-          return { cart: [...state.cart, item] };
+          return { cart: [...state.cart, { productId: item.productId, qty: safeQty }] };
         }),
 
       setQty: (productId, qty) =>
@@ -49,7 +60,10 @@ export const useNova = create<NovaState>()(
           cart: state.cart
             .map((line) =>
               line.productId === productId
-                ? { ...line, qty: Math.max(0, qty) }
+                ? {
+                    ...line,
+                    qty: Math.min(MAX_QTY_PER_LINE, Math.max(0, Math.round(qty))),
+                  }
                 : line
             )
             .filter((line) => line.qty > 0),

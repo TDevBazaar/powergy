@@ -139,6 +139,30 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Ocurrió un error inesperado.";
 }
 
+function isValidImageReference(raw: string): boolean {
+  const clean = raw.trim();
+  if (!clean || clean.length > 1000 || /\s/.test(clean)) return false;
+  if (clean.startsWith("/")) {
+    return !clean.startsWith("//") && !clean.includes("..");
+  }
+  try {
+    const parsed = new URL(clean);
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      Boolean(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function parseStrictNonNegativeNumber(raw: string): number | null {
+  const clean = raw.trim().replace(",", ".");
+  if (!/^\d+(?:\.\d{1,2})?$/.test(clean)) return null;
+  const num = Number(clean);
+  return Number.isFinite(num) ? num : null;
+}
+
 function getRenewalStatus(
   p: ApiProduct,
   nowMs: number
@@ -572,27 +596,48 @@ export function ProductsAdminTab({
   const handleSave = async () => {
     const name = form.name.trim();
     const slug = slugify(name);
-    if (name.length < 3) {
-      toast.error("El nombre necesita al menos 3 caracteres.");
+    if (name.length < 3 || name.length > 240) {
+      toast.error("El nombre debe tener entre 3 y 240 caracteres.");
       return;
     }
-    if (!slug) {
-      toast.error("El nombre debe contener letras o números.");
+    if (!slug || slug.length > 180) {
+      toast.error("El nombre debe generar un enlace válido (máx. 180 caracteres).");
       return;
     }
     if (!form.categoryId) {
       toast.error("Elige una categoría activa.");
       return;
     }
-    if (!form.image.trim()) {
+    const imageUrl = form.image.trim();
+    if (!imageUrl) {
       toast.error("Sube una imagen o pega su URL.");
       return;
     }
+    if (!isValidImageReference(imageUrl)) {
+      toast.error("La URL de la imagen debe comenzar con https:// o http:// (máx. 1000 caracteres).");
+      return;
+    }
+    if (form.subcategory.trim().length > 120) {
+      toast.error("La subcategoría no puede superar los 120 caracteres.");
+      return;
+    }
+    if (form.brand.trim().length > 120) {
+      toast.error("La marca no puede superar los 120 caracteres.");
+      return;
+    }
+    if (form.model.trim().length > 180) {
+      toast.error("El modelo no puede superar los 180 caracteres.");
+      return;
+    }
+    if (form.specifications.trim().length > 5000) {
+      toast.error("Las especificaciones no pueden superar los 5000 caracteres.");
+      return;
+    }
 
-    const priceText = form.price.trim().replace(",", ".");
-    const price = priceText === "" ? null : Number.parseFloat(priceText);
-    if (price !== null && (!Number.isFinite(price) || price < 0)) {
-      toast.error("El precio no es válido.");
+    const priceText = form.price.trim();
+    const price = priceText === "" ? null : parseStrictNonNegativeNumber(priceText);
+    if (priceText !== "" && (price === null || price > 9999999999.99)) {
+      toast.error("El precio debe ser un número válido mayor o igual a 0 (máx. 2 decimales).");
       return;
     }
 
@@ -620,11 +665,9 @@ export function ProductsAdminTab({
     let affiliateCommissionType: AffiliateCommissionType | null = null;
     let affiliateCommissionValue: number | null = null;
     if (form.allowAffiliates) {
-      const rawComm = Number.parseFloat(
-        form.affiliateCommissionValue.trim().replace(",", ".")
-      );
-      if (!Number.isFinite(rawComm) || rawComm <= 0) {
-        toast.error("Define una comisión mayor que 0 para tus afiliados.");
+      const rawComm = parseStrictNonNegativeNumber(form.affiliateCommissionValue);
+      if (rawComm === null || rawComm <= 0) {
+        toast.error("Define una comisión numérica mayor que 0 para tus afiliados.");
         return;
       }
       if (form.affiliateCommissionType === "percent") {
@@ -632,16 +675,22 @@ export function ProductsAdminTab({
           toast.error("La comisión en porcentaje debe estar entre 1% y 90%.");
           return;
         }
-      } else if (price !== null && price > 0) {
-        const eff =
-          discountPercent !== null
-            ? calculateDiscountedPrice(price, discountPercent)
-            : price;
-        if (rawComm >= eff) {
-          toast.error(
-            "La comisión fija en USD debe ser menor que el precio final del producto."
-          );
+      } else {
+        if (rawComm > 100000) {
+          toast.error("La comisión fija no puede superar $100,000 USD.");
           return;
+        }
+        if (price !== null && price > 0) {
+          const eff =
+            discountPercent !== null
+              ? calculateDiscountedPrice(price, discountPercent)
+              : price;
+          if (rawComm >= eff) {
+            toast.error(
+              "La comisión fija en USD debe ser menor que el precio final del producto."
+            );
+            return;
+          }
         }
       }
       affiliateCommissionType = form.affiliateCommissionType;
@@ -1326,9 +1375,10 @@ export function ProductsAdminTab({
               </label>
               <input
                 type="text"
+                maxLength={240}
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="Ej. SSD NVMe Kingston 1TB PCIe 4.0"
+                placeholder="Ej. Vestido midi de lino, Zapatillas urbanas..."
                 className="mt-1 h-10 w-full rounded-xl border border-border px-3 text-sm text-foreground focus:border-camel focus:outline-none"
               />
               {form.name.trim() && (
@@ -1362,11 +1412,12 @@ export function ProductsAdminTab({
               </label>
               <input
                 type="text"
+                maxLength={120}
                 value={form.subcategory}
                 onChange={(e) =>
                   setForm({ ...form, subcategory: e.target.value })
                 }
-                placeholder="Ej. Almacenamiento, Cargadores..."
+                placeholder="Ej. Vestidos, Calzado, Bolsos..."
                 className="mt-1 h-10 w-full rounded-xl border border-border px-3 text-sm text-foreground focus:border-camel focus:outline-none"
               />
             </div>
@@ -1377,9 +1428,10 @@ export function ProductsAdminTab({
               </label>
               <input
                 type="text"
+                maxLength={120}
                 value={form.brand}
                 onChange={(e) => setForm({ ...form, brand: e.target.value })}
-                placeholder="Ej. Kingston, Lenovo, Apple..."
+                placeholder="Ej. Zara, Mango, Nike..."
                 className="mt-1 h-10 w-full rounded-xl border border-border px-3 text-sm text-foreground focus:border-camel focus:outline-none"
               />
             </div>
@@ -1390,9 +1442,10 @@ export function ProductsAdminTab({
               </label>
               <input
                 type="text"
+                maxLength={180}
                 value={form.model}
                 onChange={(e) => setForm({ ...form, model: e.target.value })}
-                placeholder="Ej. NV2 1TB"
+                placeholder="Ej. Colección 2026 / Talla M"
                 className="mt-1 h-10 w-full rounded-xl border border-border px-3 text-sm text-foreground focus:border-camel focus:outline-none"
               />
             </div>
@@ -1467,6 +1520,7 @@ export function ProductsAdminTab({
                   </div>
                   <input
                     type="url"
+                    maxLength={1000}
                     value={form.image}
                     onChange={(e) => setForm({ ...form, image: e.target.value })}
                     placeholder="https://... o sube una foto arriba"
@@ -1482,11 +1536,12 @@ export function ProductsAdminTab({
               </label>
               <textarea
                 rows={4}
+                maxLength={5000}
                 value={form.specifications}
                 onChange={(e) =>
                   setForm({ ...form, specifications: e.target.value })
                 }
-                placeholder="Capacidad, compatibilidad, estado, qué incluye..."
+                placeholder="Tallas, colores, tela, estado, qué incluye..."
                 className="mt-1 w-full rounded-xl border border-border p-3 text-sm text-foreground focus:border-camel focus:outline-none"
               />
             </div>

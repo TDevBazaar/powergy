@@ -12,6 +12,9 @@ public sealed record CategoryRequest
 
     /// <summary>Unique URL slug.</summary>
     [Required, StringLength(120, MinimumLength = 1)]
+    [RegularExpression(
+        "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$",
+        ErrorMessage = "El slug solo admite letras, números y guiones simples.")]
     public required string Slug { get; init; }
 
     /// <summary>Tienda propietaria de la categoría. Por defecto, POWERGY.</summary>

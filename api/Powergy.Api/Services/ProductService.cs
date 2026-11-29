@@ -257,7 +257,7 @@ public sealed class ProductService(
             Name = RequiredText(request.Name, nameof(request.Name)),
             PriceUsd = request.PriceUsd,
             Specifications = RequiredText(request.Specifications, nameof(request.Specifications)),
-            PrimaryImage = RequiredText(request.PrimaryImage, nameof(request.PrimaryImage)),
+            PrimaryImage = ValidateImageReference(request.PrimaryImage),
             OnSale = request.OnSale,
             DiscountPercent = discountPercent,
             Warranty = request.Warranty,
@@ -426,7 +426,7 @@ public sealed class ProductService(
         product.Name = RequiredText(request.Name, nameof(request.Name));
         product.PriceUsd = request.PriceUsd;
         product.Specifications = RequiredText(request.Specifications, nameof(request.Specifications));
-        product.PrimaryImage = RequiredText(request.PrimaryImage, nameof(request.PrimaryImage));
+        product.PrimaryImage = ValidateImageReference(request.PrimaryImage);
         product.OnSale = request.OnSale;
         product.DiscountPercent = discountPercent;
         product.Warranty = request.Warranty;
@@ -1015,5 +1015,39 @@ public sealed class ProductService(
         return trimmed.Length > 0
             ? trimmed
             : throw new ApiValidationException($"El campo {fieldName} no puede estar vacío.");
+    }
+
+    private static string ValidateImageReference(string value)
+    {
+        var trimmed = RequiredText(value, nameof(Product.PrimaryImage));
+        if (trimmed.Length > 1000)
+        {
+            throw new ApiValidationException("La URL de la imagen del producto no puede superar los 1000 caracteres.");
+        }
+
+        if (trimmed.Any(char.IsWhiteSpace) || trimmed.Any(char.IsControl))
+        {
+            throw new ApiValidationException("La URL de la imagen no puede contener espacios ni saltos de línea.");
+        }
+
+        // Permite rutas relativas seguras del catálogo legacy (ej. /images/...) sin protocol-relative (//) ni traversal (..).
+        if (trimmed.StartsWith("/", StringComparison.Ordinal))
+        {
+            if (trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed.Contains("..", StringComparison.Ordinal))
+            {
+                throw new ApiValidationException("La ruta de imagen proporcionada no es válida.");
+            }
+
+            return trimmed;
+        }
+
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
+            || string.IsNullOrWhiteSpace(uri.Host))
+        {
+            throw new ApiValidationException("La imagen del producto debe ser una URL válida (http:// o https://).");
+        }
+
+        return trimmed;
     }
 }

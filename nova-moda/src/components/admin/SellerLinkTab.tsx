@@ -134,10 +134,14 @@ export function SellerLinkTab({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = displayName.trim();
-    if (cleanName.length < 2) {
+    if (cleanName.length < 2 || cleanName.length > 100) {
       toast.error(
-        "Ingresa tu nombre visible o nombre de tienda (mínimo 2 caracteres)."
+        "El nombre visible o de tienda debe tener entre 2 y 100 caracteres."
       );
+      return;
+    }
+    if (bio.trim().length > 400) {
+      toast.error("La descripción del perfil no puede superar los 400 caracteres.");
       return;
     }
 
@@ -228,6 +232,7 @@ export function SellerLinkTab({
             </label>
             <input
               type="text"
+              maxLength={100}
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Ej. María Boutique"
@@ -245,6 +250,7 @@ export function SellerLinkTab({
               </span>
               <input
                 type="text"
+                maxLength={50}
                 value={handle}
                 onChange={(e) => setHandle(sanitizeHandleInput(e.target.value))}
                 placeholder="maria-boutique"
@@ -260,6 +266,7 @@ export function SellerLinkTab({
           </label>
           <input
             type="tel"
+            maxLength={30}
             value={whatsAppPhone}
             onChange={(e) => setWhatsAppPhone(e.target.value)}
             placeholder="Ej. 5359749037"
@@ -356,6 +363,7 @@ export function SellerLinkTab({
             </label>
             <input
               type="text"
+              maxLength={40}
               value={referralCode}
               onChange={(e) =>
                 setReferralCode(sanitizeReferralCodeInput(e.target.value))

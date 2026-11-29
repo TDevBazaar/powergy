@@ -357,7 +357,25 @@ public sealed class SellerService(
         var bio = NormalizeBio(request.Bio);
         var avatarUrl = request.AvatarUrl is null
             ? admin.AvatarUrl
-            : NormalizeUrlOrNull(request.AvatarUrl);
+            : NormalizeUrlOrNull(request.AvatarUrl, throwOnInvalid: true);
+
+        if (displayName is not null && displayName.Length < 2)
+        {
+            throw new ApiValidationException("El nombre visible debe tener al menos 2 caracteres.");
+        }
+
+        if (admin.Role != UserRoles.Admin)
+        {
+            if (string.IsNullOrWhiteSpace(displayName))
+            {
+                throw new ApiValidationException("Ingresa tu nombre visible o nombre de tienda (mínimo 2 caracteres).");
+            }
+
+            if (string.IsNullOrWhiteSpace(whatsAppPhone))
+            {
+                throw new ApiValidationException("Tu número de WhatsApp es obligatorio para comprar y vender.");
+            }
+        }
 
         var handle = request.Handle is not null
             ? SellerMappings.NormalizeHandleOrNull(request.Handle)
@@ -543,7 +561,7 @@ public sealed class SellerService(
         return clean;
     }
 
-    private static string? NormalizeUrlOrNull(string? raw)
+    private static string? NormalizeUrlOrNull(string? raw, bool throwOnInvalid = false)
     {
         var clean = raw?.Trim();
         if (string.IsNullOrEmpty(clean))
@@ -556,10 +574,29 @@ public sealed class SellerService(
             throw new ApiValidationException("La URL de la imagen de perfil es demasiado larga.");
         }
 
-        return Uri.TryCreate(clean, UriKind.Absolute, out var uri)
+        if (clean.Any(char.IsWhiteSpace) || clean.Any(char.IsControl))
+        {
+            if (throwOnInvalid)
+            {
+                throw new ApiValidationException("La URL de la foto de perfil no es válida.");
+            }
+
+            return null;
+        }
+
+        if (Uri.TryCreate(clean, UriKind.Absolute, out var uri)
             && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
-            ? clean
-            : null;
+            && !string.IsNullOrWhiteSpace(uri.Host))
+        {
+            return clean;
+        }
+
+        if (throwOnInvalid)
+        {
+            throw new ApiValidationException("La foto de perfil debe ser una URL válida (http:// o https://).");
+        }
+
+        return null;
     }
 
     private static string? NormalizeWhatsAppPhone(string? raw)

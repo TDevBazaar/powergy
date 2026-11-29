@@ -70,13 +70,21 @@ export function CategoriesAdminTab({
   const handleSave = async () => {
     const name = form.name.trim();
     const slug = slugify(name);
-    const sortOrder = Number.parseInt(form.sortOrder, 10);
-    if (name.length < 2) {
-      toast.error("El nombre de la categoría es muy corto.");
+    const sortOrderText = form.sortOrder.trim();
+    const sortOrder = sortOrderText === "" ? 0 : Number.parseInt(sortOrderText, 10);
+    if (name.length < 2 || name.length > 100) {
+      toast.error("El nombre de la categoría debe tener entre 2 y 100 caracteres.");
       return;
     }
-    if (!slug) {
-      toast.error("El nombre debe contener letras o números.");
+    if (!slug || slug.length > 120) {
+      toast.error("El nombre debe generar un slug válido (máx. 120 caracteres).");
+      return;
+    }
+    if (
+      sortOrderText !== "" &&
+      (!/^\d+$/.test(sortOrderText) || sortOrder < 0 || sortOrder > 100000)
+    ) {
+      toast.error("El orden debe ser un número entero entre 0 y 100000.");
       return;
     }
 
@@ -85,7 +93,7 @@ export function CategoriesAdminTab({
       const payload = {
         name,
         slug,
-        sortOrder: Number.isFinite(sortOrder) ? Math.max(0, sortOrder) : 0,
+        sortOrder: Number.isFinite(sortOrder) ? Math.min(100000, Math.max(0, sortOrder)) : 0,
       };
       if (form.id) {
         await updateCategory(token, form.id, payload);
@@ -279,6 +287,7 @@ export function CategoriesAdminTab({
             </label>
             <input
               type="text"
+              maxLength={100}
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
               placeholder="Ej. Mujer, Hombre, Accesorios..."
@@ -301,6 +310,7 @@ export function CategoriesAdminTab({
             <input
               type="number"
               min="0"
+              max="100000"
               value={form.sortOrder}
               onChange={(e) => setForm({ ...form, sortOrder: e.target.value })}
               className="mt-1 h-10 w-full rounded-xl border border-border px-3 text-sm text-foreground focus:border-camel focus:outline-none"
