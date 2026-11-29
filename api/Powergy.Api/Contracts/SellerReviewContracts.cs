@@ -49,28 +49,29 @@ public sealed record SellerReputationSummaryResponse(
             ? (int)Math.Round(cleanSales * 100.0 / totalFinishedOrders, MidpointRounding.AwayFromZero)
             : null;
 
+        // Suavizado bayesiano del cumplimiento para que 1 o 2 pedidos cancelados
+        // de prueba/cliente en una cuenta nueva no desplomen su puntaje.
+        var smoothedCompletion = totalFinishedOrders > 0
+            ? ((cleanSales + 2.5) / (totalFinishedOrders + 3.0)) * 100.0
+            : 75.0;
+
         // Cálculo transparente de fidelidad (0-100):
         // - Base bayesiana de valoraciones (cuando hay reseñas) ponderada con 2 votos neutros de 4.0
-        // - Cumplimiento real de pedidos cerrados vs cancelados
-        // - Bonificaciones leves por perfil completo (foto + WhatsApp) y compras verificadas
+        // - Cumplimiento suavizado de pedidos cerrados vs cancelados
+        // - Bonificaciones leves por perfil completo (foto + WhatsApp), antigüedad y compras verificadas
         // - Penalización clara por advertencias de moderación
         double score;
         if (cleanReviews > 0)
         {
             var bayesianAvg = ((cleanAvg * cleanReviews) + (4.0 * 2.0)) / (cleanReviews + 2.0);
             var ratingScore = (bayesianAvg / 5.0) * 100.0;
-            if (completionRate.HasValue)
-            {
-                score = (ratingScore * 0.72) + (completionRate.Value * 0.28);
-            }
-            else
-            {
-                score = ratingScore;
-            }
+            score = totalFinishedOrders > 0
+                ? (ratingScore * 0.75) + (smoothedCompletion * 0.25)
+                : ratingScore;
         }
-        else if (completionRate.HasValue)
+        else if (totalFinishedOrders > 0)
         {
-            score = (completionRate.Value * 0.65) + 25.0;
+            score = (smoothedCompletion * 0.45) + 38.0;
         }
         else
         {
@@ -112,8 +113,8 @@ public sealed record SellerReputationSummaryResponse(
         string label;
         if (cleanWarnings > 0
             || (cleanReviews >= 2 && cleanAvg < 3.0)
-            || (totalFinishedOrders >= 3 && completionRate < 50)
-            || fidelityScore < 55)
+            || (totalFinishedOrders >= 5 && completionRate < 40)
+            || fidelityScore < 50)
         {
             level = FidelityLevels.EnObservacion;
             label = "En observación";
