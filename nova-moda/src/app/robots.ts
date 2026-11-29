@@ -13,12 +13,12 @@ export default function robots(): MetadataRoute.Robots {
           "/carrito",
           "/pedido",
           "/favoritos",
+          "/buscar",
           "/p/",
           "/auth/",
         ],
       },
     ],
-    host: novaSiteConfig.siteUrl,
     sitemap: `${novaSiteConfig.siteUrl}/sitemap.xml`,
   };
 }
