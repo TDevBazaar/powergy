@@ -65,29 +65,22 @@ public sealed record SellerReputationSummaryResponse(
                 0);
         }
 
-        // Suavizado bayesiano del cumplimiento para que 1 o 2 pedidos cancelados
-        // de prueba/cliente en una cuenta nueva no desplomen su puntaje.
-        var smoothedCompletion = totalFinishedOrders > 0
-            ? ((cleanSales + 2.5) / (totalFinishedOrders + 3.0)) * 100.0
-            : 75.0;
-
         // Cálculo transparente de fidelidad (0-100):
+        // - Cancelar solicitudes NO penaliza al vendedor (muchas consultas no se concretan).
         // - Base bayesiana de valoraciones (cuando hay reseñas) ponderada con 2 votos neutros de 4.0
-        // - Cumplimiento suavizado de pedidos cerrados vs cancelados
-        // - Bonificaciones leves por perfil completo (foto + WhatsApp), antigüedad y compras verificadas
-        // - Penalización clara por advertencias de moderación
+        // - Progresión positiva por ventas cerradas confirmadas y compras verificadas
+        // - Bonificaciones leves por perfil completo (foto + WhatsApp) y antigüedad
+        // - Penalización clara únicamente por advertencias de moderación o malas valoraciones
         double score;
         if (cleanReviews > 0)
         {
             var bayesianAvg = ((cleanAvg * cleanReviews) + (4.0 * 2.0)) / (cleanReviews + 2.0);
             var ratingScore = (bayesianAvg / 5.0) * 100.0;
-            score = totalFinishedOrders > 0
-                ? (ratingScore * 0.75) + (smoothedCompletion * 0.25)
-                : ratingScore;
+            score = ratingScore * 0.88;
         }
-        else if (totalFinishedOrders > 0)
+        else if (cleanSales > 0)
         {
-            score = (smoothedCompletion * 0.45) + 38.0;
+            score = 68.0 + Math.Min(16.0, cleanSales * 2.5);
         }
         else
         {
@@ -100,9 +93,9 @@ public sealed record SellerReputationSummaryResponse(
             score += Math.Min(6.0, cleanVerified * 2.0);
         }
 
-        if (cleanSales >= 3)
+        if (cleanReviews > 0 && cleanSales > 0)
         {
-            score += Math.Min(5.0, cleanSales * 0.75);
+            score += Math.Min(8.0, cleanSales * 1.25);
         }
 
         if (hasProfilePhoto)
@@ -129,7 +122,6 @@ public sealed record SellerReputationSummaryResponse(
         string label;
         if (cleanWarnings > 0
             || (cleanReviews >= 2 && cleanAvg < 3.0)
-            || (totalFinishedOrders >= 5 && completionRate < 40)
             || fidelityScore < 50)
         {
             level = FidelityLevels.EnObservacion;

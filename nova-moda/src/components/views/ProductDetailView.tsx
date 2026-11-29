@@ -13,6 +13,7 @@ import {
   Share2,
   ShieldCheck,
   ShoppingBag,
+  ShoppingCart,
   Store,
   Truck,
 } from "lucide-react";
@@ -108,6 +109,7 @@ export function ProductDetailView({
 
   const toggleFavorite = useNova((s) => s.toggleFavorite);
   const addToCart = useNova((s) => s.addToCart);
+  const setCartQty = useNova((s) => s.setQty);
   const isFavorite = useNova((s) =>
     s.favorites.includes(product?.id ?? productId)
   );
@@ -286,9 +288,9 @@ export function ProductDetailView({
   const productShareQuote = `${product.name} (${formatPriceLabel(product.price)}) en NOVA MODA`;
 
   const directWhatsAppUrl = whatsappUrl(
-    `Hola${product.owner?.displayName ? ` ${product.owner.displayName}` : " NOVA MODA"}, me interesa: ${product.name} (${formatPriceLabel(
+    `Hola${product.owner?.displayName ? ` ${product.owner.displayName}` : " NOVA MODA"}, tengo una consulta sobre: ${product.name} (${formatPriceLabel(
       product.price
-    )}). ¿Tienes disponibilidad?`,
+    )}).`,
     product.owner?.whatsAppPhone ?? null
   );
 
@@ -304,6 +306,19 @@ export function ProductDetailView({
         onClick: () => navigate("/carrito"),
       },
     });
+  };
+
+  const handleOrderNow = () => {
+    useCatalogStore.getState().registerProducts([product]);
+    const existingQty =
+      useNova.getState().cart.find((item) => item.productId === product.id)
+        ?.qty ?? 0;
+    if (existingQty === 0) {
+      addToCart({ productId: product.id, qty });
+    } else if (qty > existingQty) {
+      setCartQty(product.id, qty);
+    }
+    navigate("/pedido");
   };
 
   const handleAffiliateAction = async () => {
@@ -642,7 +657,7 @@ export function ProductDetailView({
               onClick={handleAdd}
               className="flex h-12 min-w-52 flex-1 items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-primary-foreground shadow-card transition hover:bg-foreground/90"
             >
-              <ShoppingBag className="h-4.5 w-4.5" />
+              <ShoppingCart className="h-4.5 w-4.5" />
               Añadir al carrito
             </button>
             <button
@@ -672,16 +687,28 @@ export function ProductDetailView({
             >
               Ver carrito y finalizar pedido
             </a>
+            <button
+              type="button"
+              onClick={handleOrderNow}
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-emerald-700 px-4 text-xs font-semibold text-white shadow-card transition hover:bg-emerald-800"
+            >
+              <ShoppingBag className="h-4 w-4" />
+              Pedir ahora
+            </button>
+          </div>
+
+          <p className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 text-xs text-muted-foreground sm:justify-start">
+            <span>¿Tienes alguna duda antes de pedir?</span>
             <a
               href={directWhatsAppUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-4 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
+              className="inline-flex items-center gap-1 font-semibold text-emerald-800 underline decoration-emerald-800/40 underline-offset-2 transition hover:text-emerald-950"
             >
-              <MessageCircle className="h-4 w-4" />
-              Consultar al vendedor
+              <MessageCircle className="h-3.5 w-3.5" />
+              Escribir al vendedor
             </a>
-          </div>
+          </p>
 
           {/* Compartir producto por WhatsApp, Facebook o enlace */}
           <div className="mt-4 rounded-2xl border border-border bg-card p-3.5 shadow-card">
