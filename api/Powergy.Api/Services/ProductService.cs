@@ -14,7 +14,8 @@ public sealed class ProductService(
     PowergyDbContext db,
     IAuditLogService audit,
     ICurrentAdminAccessor actors,
-    INotificationService notifications) : IProductService
+    INotificationService notifications,
+    ISellerReviewService reviews) : IProductService
 {
     private sealed record ProductCursorToken(
         string Sort,
@@ -66,8 +67,10 @@ public sealed class ProductService(
             ? EncodeCursor(sort, pageItems[^1])
             : null;
 
+        var reputations = await LoadOwnerReputationsAsync(pageItems, store, cancellationToken);
+
         return new CursorPagedResponse<ProductResponse>(
-            pageItems.Select(ProductResponse.From).ToArray(),
+            pageItems.Select(p => ProductResponse.From(p, reputations)).ToArray(),
             nextCursor,
             hasMore,
             request.Limit,
@@ -118,14 +121,21 @@ public sealed class ProductService(
         string? store,
         CancellationToken cancellationToken)
     {
+        var resolvedStore = StoreKeys.Resolve(store);
         var specification = new ActiveProductBySlugSpecification(
             slug.Trim(),
-            StoreKeys.Resolve(store));
+            resolvedStore);
         var product = await SpecificationEvaluator
             .GetQuery(db.Products.AsNoTracking(), specification)
             .FirstOrDefaultAsync(cancellationToken);
 
-        return product is null ? null : ProductResponse.From(product);
+        if (product is null)
+        {
+            return null;
+        }
+
+        var reputations = await LoadOwnerReputationsAsync([product], resolvedStore, cancellationToken);
+        return ProductResponse.From(product, reputations);
     }
 
     public async Task<ProductResponse?> GetByIdAsync(
@@ -139,14 +149,21 @@ public sealed class ProductService(
             return null;
         }
 
+        var resolvedStore = StoreKeys.Resolve(store);
         var specification = new ActiveProductByIdSpecification(
             trimmed,
-            StoreKeys.Resolve(store));
+            resolvedStore);
         var product = await SpecificationEvaluator
             .GetQuery(db.Products.AsNoTracking(), specification)
             .FirstOrDefaultAsync(cancellationToken);
 
-        return product is null ? null : ProductResponse.From(product);
+        if (product is null)
+        {
+            return null;
+        }
+
+        var reputations = await LoadOwnerReputationsAsync([product], resolvedStore, cancellationToken);
+        return ProductResponse.From(product, reputations);
     }
 
     public async Task<IReadOnlyList<ProductResponse>> GetByIdsAsync(
@@ -166,14 +183,16 @@ public sealed class ProductService(
             return [];
         }
 
+        var resolvedStore = StoreKeys.Resolve(store);
         var specification = new ActiveProductsByIdsSpecification(
             cleanIds,
-            StoreKeys.Resolve(store));
+            resolvedStore);
         var products = await SpecificationEvaluator
             .GetQuery(db.Products.AsNoTracking(), specification)
             .ToListAsync(cancellationToken);
 
-        return products.Select(ProductResponse.From).ToArray();
+        var reputations = await LoadOwnerReputationsAsync(products, resolvedStore, cancellationToken);
+        return products.Select(p => ProductResponse.From(p, reputations)).ToArray();
     }
 
     public async Task<ProductResponse> CreateAsync(
@@ -726,12 +745,39 @@ public sealed class ProductService(
             .Take(request.PageSize)
             .ToListAsync(cancellationToken);
 
+        var reputations = admin
+            ? null
+            : await LoadOwnerReputationsAsync(items, store, cancellationToken);
+
         return new PagedResponse<ProductResponse>(
-            items.Select(ProductResponse.From).ToArray(),
+            items.Select(p => ProductResponse.From(p, reputations)).ToArray(),
             request.Page,
             request.PageSize,
             totalItems,
             (int)Math.Ceiling(totalItems / (double)request.PageSize));
+    }
+
+    private async Task<IReadOnlyDictionary<Guid, SellerReputationSummaryResponse>?> LoadOwnerReputationsAsync(
+        IReadOnlyCollection<Product> products,
+        string store,
+        CancellationToken cancellationToken)
+    {
+        if (!StoreKeys.IsMarketplace(store) || products.Count == 0)
+        {
+            return null;
+        }
+
+        var owners = products
+            .Where(p => p.OwnerAdminUser is not null)
+            .Select(p => p.OwnerAdminUser!)
+            .ToArray();
+
+        if (owners.Length == 0)
+        {
+            return null;
+        }
+
+        return await reviews.GetReputationMapAsync(owners, cancellationToken);
     }
 
     private static IQueryable<Product> ApplySearchTerms(

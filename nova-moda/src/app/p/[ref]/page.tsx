@@ -78,7 +78,7 @@ export async function generateMetadata({
           url: ogImageUrl,
           width: 800,
           height: 420,
-          type: "image/png",
+          type: "image/jpeg",
           alt: `Fotos del pedido #${order.reference} en NOVA MODA`,
         },
       ],

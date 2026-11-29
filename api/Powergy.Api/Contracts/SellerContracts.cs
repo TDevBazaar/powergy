@@ -21,7 +21,8 @@ public sealed record PublicSellerProfileResponse(
     int ActiveProductCount,
     int AffiliateEligibleCount,
     int AffiliatedShowcaseCount,
-    DateTimeOffset JoinedAt);
+    DateTimeOffset JoinedAt,
+    SellerReputationSummaryResponse? Reputation = null);
 
 public sealed record PublicSellerDirectoryItemResponse(
     string Handle,
@@ -58,7 +59,8 @@ public sealed record AdminSellerProfileResponse(
     DateTimeOffset? SuspendedUntil = null,
     string? SuspensionReason = null,
     bool IsSuspended = false,
-    Guid SupabaseUserId = default);
+    Guid SupabaseUserId = default,
+    SellerReputationSummaryResponse? Reputation = null);
 
 public sealed record UpdateAdminSellerProfileRequest
 {

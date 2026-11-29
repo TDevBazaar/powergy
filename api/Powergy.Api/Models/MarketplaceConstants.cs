@@ -80,6 +80,7 @@ public static class NotificationTypes
     public const string SellerWarning = "seller_warning";
     public const string SellerSuspended = "seller_suspended";
     public const string SellerReinstated = "seller_reinstated";
+    public const string SellerReviewReceived = "seller_review_received";
 }
 
 public static class SellerModerationActions

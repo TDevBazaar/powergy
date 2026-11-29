@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { CompleteProfileModal } from "@/components/shop/CompleteProfileModal";
+import { ReputationBadge } from "@/components/shop/ReputationBadge";
 import { SharePublicationModal } from "@/components/shop/SharePublicationModal";
 import { AffiliationsTab } from "@/components/admin/AffiliationsTab";
 import { CategoriesAdminTab } from "@/components/admin/CategoriesAdminTab";
@@ -631,39 +632,55 @@ export function AdminView() {
     <div className="mx-auto max-w-7xl px-4 pb-20 pt-8 sm:px-6 lg:px-8">
       {/* Cabecera */}
       <header className="mb-5 flex flex-col gap-4 rounded-3xl border border-border bg-card p-5 shadow-xs sm:flex-row sm:items-center sm:justify-between sm:p-6">
-        <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
-                isSuperAdmin
-                  ? "bg-secondary text-foreground"
-                  : "bg-emerald-50 text-emerald-800"
-              }`}
-            >
-              <ShieldCheck className="h-3.5 w-3.5" />
-              {isSuperAdmin ? `Superadmin · ${NOVA_STORE}` : "Vendedor · NOVA MODA"}
+        <div className="flex items-start gap-3.5">
+          {sellerProfile?.avatarUrl ? (
+            <img
+              src={sellerProfile.avatarUrl}
+              alt={sellerProfile.displayName || "Mi foto de perfil"}
+              className="h-12 w-12 shrink-0 rounded-2xl border border-border object-cover shadow-2xs sm:h-14 sm:w-14"
+            />
+          ) : (
+            <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-secondary text-camel-deep sm:h-14 sm:w-14">
+              <UserCircle2 className="h-6 w-6" />
             </span>
-            {sellerProfile?.handle && (
-              <Link
-                href={`/vendedor/${encodeURIComponent(sellerProfile.handle)}`}
-                target="_blank"
-                className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-camel-deep hover:underline"
+          )}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
+                  isSuperAdmin
+                    ? "bg-secondary text-foreground"
+                    : "bg-emerald-50 text-emerald-800"
+                }`}
               >
-                @{sellerProfile.handle}
-                <ExternalLink className="h-3 w-3" />
-              </Link>
-            )}
-            {session?.email && (
-              <span className="text-xs font-medium text-muted-foreground">
-                {session.email}
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {isSuperAdmin ? `Superadmin · ${NOVA_STORE}` : "Vendedor · NOVA MODA"}
               </span>
-            )}
+              {sellerProfile?.reputation && (
+                <ReputationBadge reputation={sellerProfile.reputation} showScore />
+              )}
+              {sellerProfile?.handle && (
+                <Link
+                  href={`/vendedor/${encodeURIComponent(sellerProfile.handle)}`}
+                  target="_blank"
+                  className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-camel-deep hover:underline"
+                >
+                  @{sellerProfile.handle}
+                  <ExternalLink className="h-3 w-3" />
+                </Link>
+              )}
+              {session?.email && (
+                <span className="text-xs font-medium text-muted-foreground">
+                  {session.email}
+                </span>
+              )}
+            </div>
+            <h1 className="mt-2 font-display text-2xl font-bold text-foreground sm:text-3xl">
+              {sellerProfile?.displayName
+                ? `Hola, ${sellerProfile.displayName}`
+                : "Panel de NOVA MODA"}
+            </h1>
           </div>
-          <h1 className="mt-2 font-display text-2xl font-bold text-foreground sm:text-3xl">
-            {sellerProfile?.displayName
-              ? `Hola, ${sellerProfile.displayName}`
-              : "Panel de NOVA MODA"}
-          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -911,7 +928,7 @@ export function AdminView() {
 
       {safeActiveTab === "enlace" && (
         <SellerLinkTab
-          key={`${sellerProfile?.id ?? "none"}-${sellerProfile?.handle ?? ""}-${sellerProfile?.whatsAppPhone ?? ""}-${sellerProfile?.displayName ?? ""}-${sellerProfile?.affiliateOrderRouting ?? "owner"}`}
+          key={`${sellerProfile?.id ?? "none"}-${sellerProfile?.handle ?? ""}-${sellerProfile?.whatsAppPhone ?? ""}-${sellerProfile?.displayName ?? ""}-${sellerProfile?.avatarUrl ?? ""}-${sellerProfile?.affiliateOrderRouting ?? "owner"}`}
           token={token}
           profile={sellerProfile}
           available={true}

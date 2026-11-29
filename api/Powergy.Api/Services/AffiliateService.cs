@@ -310,6 +310,6 @@ public sealed class AffiliateService(
 
         return new PublicAffiliateShowcaseResponse(
             profile,
-            products.Select(ProductResponse.From).ToArray());
+            products.Select(product => ProductResponse.From(product)).ToArray());
     }
 }

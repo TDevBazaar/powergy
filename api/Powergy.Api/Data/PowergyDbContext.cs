@@ -16,6 +16,7 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
     public DbSet<AdminAuditLog> AdminAuditLogs => Set<AdminAuditLog>();
     public DbSet<ProductAffiliation> ProductAffiliations => Set<ProductAffiliation>();
     public DbSet<UserNotification> UserNotifications => Set<UserNotification>();
+    public DbSet<SellerReview> SellerReviews => Set<SellerReview>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -432,6 +433,41 @@ public sealed class PowergyDbContext(DbContextOptions<PowergyDbContext> options)
                 .WithMany(order => order.StatusHistory)
                 .HasForeignKey(history => history.OrderId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SellerReview>(entity =>
+        {
+            entity.ToTable("seller_reviews");
+            entity.HasKey(review => review.Id);
+            entity.Property(review => review.Id).HasColumnName("id");
+            entity.Property(review => review.SellerAdminUserId).HasColumnName("seller_admin_user_id");
+            entity.Property(review => review.ReviewerAdminUserId).HasColumnName("reviewer_admin_user_id");
+            entity.Property(review => review.Store)
+                .HasColumnName("store").HasMaxLength(40).IsRequired();
+            entity.Property(review => review.OrderId).HasColumnName("order_id");
+            entity.Property(review => review.IsVerifiedPurchase)
+                .HasColumnName("is_verified_purchase").HasDefaultValue(false);
+            entity.Property(review => review.Rating).HasColumnName("rating");
+            entity.Property(review => review.Comment).HasColumnName("comment").HasMaxLength(500);
+            entity.Property(review => review.CreatedAt)
+                .HasColumnName("created_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.Property(review => review.UpdatedAt)
+                .HasColumnName("updated_at").HasDefaultValueSql("CURRENT_TIMESTAMP");
+            entity.HasIndex(review => new { review.SellerAdminUserId, review.ReviewerAdminUserId }).IsUnique();
+            entity.HasIndex(review => new { review.SellerAdminUserId, review.UpdatedAt });
+            entity.HasIndex(review => review.ReviewerAdminUserId);
+            entity.HasOne(review => review.SellerAdminUser)
+                .WithMany(admin => admin.ReceivedReviews)
+                .HasForeignKey(review => review.SellerAdminUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(review => review.ReviewerAdminUser)
+                .WithMany(admin => admin.WrittenReviews)
+                .HasForeignKey(review => review.ReviewerAdminUserId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(review => review.Order)
+                .WithMany()
+                .HasForeignKey(review => review.OrderId)
+                .OnDelete(DeleteBehavior.SetNull);
         });
     }
 

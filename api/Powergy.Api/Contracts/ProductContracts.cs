@@ -344,7 +344,8 @@ public sealed record ProductOwnerResponse(
     string DisplayName,
     string? AvatarUrl,
     string? WhatsAppPhone,
-    string AffiliateOrderRouting);
+    string AffiliateOrderRouting,
+    SellerReputationSummaryResponse? Reputation = null);
 
 /// <summary>Represents a product returned by the API.</summary>
 public sealed record ProductResponse(
@@ -386,7 +387,9 @@ public sealed record ProductResponse(
     public static readonly TimeSpan RenewalCooldown = TimeSpan.FromHours(24);
 
     /// <summary>Maps a persisted product entity to the public API contract.</summary>
-    public static ProductResponse From(Product product)
+    public static ProductResponse From(
+        Product product,
+        IReadOnlyDictionary<Guid, SellerReputationSummaryResponse>? ownerReputations = null)
     {
         var createdAt = new DateTimeOffset(DateTime.SpecifyKind(product.CreatedAt, DateTimeKind.Utc));
         var updatedAt = new DateTimeOffset(DateTime.SpecifyKind(product.UpdatedAt, DateTimeKind.Utc));
@@ -405,7 +408,11 @@ public sealed record ProductResponse(
                 SellerMappings.DisplayLabel(product.OwnerAdminUser),
                 product.OwnerAdminUser.AvatarUrl,
                 product.OwnerAdminUser.WhatsAppPhone,
-                AffiliateOrderRoutings.NormalizeOrDefault(product.OwnerAdminUser.AffiliateOrderRouting));
+                AffiliateOrderRoutings.NormalizeOrDefault(product.OwnerAdminUser.AffiliateOrderRouting),
+                ownerReputations is not null
+                    && ownerReputations.TryGetValue(product.OwnerAdminUser.Id, out var rep)
+                    ? rep
+                    : null);
 
         return new ProductResponse(
             product.Id,

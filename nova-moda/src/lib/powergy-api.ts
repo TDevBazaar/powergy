@@ -24,6 +24,71 @@ export function getPowergyApiServerBase(): string {
 export type AffiliateCommissionType = "percent" | "fixed_usd";
 export type AffiliateOrderRouting = "owner" | "affiliate";
 export type CommissionPayoutStatus = "pending" | "paid" | "confirmed" | "disputed";
+export type FidelityLevel =
+  | "destacada"
+  | "confiable"
+  | "nueva"
+  | "en_observacion";
+
+export interface ApiSellerReputation {
+  averageRating: number;
+  reviewCount: number;
+  verifiedReviewCount: number;
+  completedSalesCount: number;
+  cancelledOrdersCount: number;
+  completionRate: number | null;
+  fidelityScore: number;
+  fidelityLevel: FidelityLevel;
+  fidelityLabel: string;
+  warningCount: number;
+}
+
+export interface ApiSellerRatingBreakdown {
+  stars5: number;
+  stars4: number;
+  stars3: number;
+  stars2: number;
+  stars1: number;
+}
+
+export interface ApiSellerReviewItem {
+  id: string;
+  rating: number;
+  comment: string | null;
+  isVerifiedPurchase: boolean;
+  store: string;
+  reviewerId: string;
+  reviewerName: string;
+  reviewerHandle: string | null;
+  reviewerAvatarUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApiSellerReviewsPage {
+  reputation: ApiSellerReputation;
+  breakdown: ApiSellerRatingBreakdown;
+  items: ApiSellerReviewItem[];
+  myReview: ApiSellerReviewItem | null;
+  canReview: boolean;
+  hasVerifiedPurchase: boolean;
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+}
+
+export interface ApiUpsertSellerReviewResponse {
+  review: ApiSellerReviewItem;
+  reputation: ApiSellerReputation;
+  breakdown: ApiSellerRatingBreakdown;
+}
+
+export interface ApiDeleteSellerReviewResponse {
+  deleted: boolean;
+  reputation: ApiSellerReputation;
+  breakdown: ApiSellerRatingBreakdown;
+}
 
 export interface ApiProductOwner {
   id: string;
@@ -32,6 +97,7 @@ export interface ApiProductOwner {
   avatarUrl: string | null;
   whatsAppPhone: string | null;
   affiliateOrderRouting: AffiliateOrderRouting;
+  reputation?: ApiSellerReputation | null;
 }
 
 export interface ApiProduct {
@@ -98,6 +164,7 @@ export interface ApiPublicSellerProfile {
   affiliateEligibleCount: number;
   affiliatedShowcaseCount: number;
   joinedAt: string;
+  reputation?: ApiSellerReputation | null;
 }
 
 export interface ApiPublicSellerDirectoryItem {
@@ -678,6 +745,84 @@ export async function fetchCatalog(): Promise<{
   );
   const products = await fetchStoreProducts(categoriesById);
   return { products, categories };
+}
+
+/** Valoraciones y fidelidad de una cuenta pública por @handle */
+export async function fetchSellerReviews(
+  handle: string,
+  options: {
+    token?: string;
+    page?: number;
+    pageSize?: number;
+    signal?: AbortSignal;
+  } = {}
+): Promise<ApiSellerReviewsPage | null> {
+  const clean = handle.trim().replace(/^@+/, "");
+  if (!clean) return null;
+  const params = new URLSearchParams({
+    store: NOVA_STORE,
+    page: String(options.page ?? 1),
+    pageSize: String(options.pageSize ?? 10),
+  });
+  try {
+    return await apiGet<ApiSellerReviewsPage>(
+      `sellers/public/${encodeURIComponent(clean)}/reviews?${params.toString()}`,
+      options.token || undefined,
+      options.signal
+    );
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function upsertSellerReview(
+  handle: string,
+  token: string,
+  payload: { rating: number; comment?: string | null }
+): Promise<ApiUpsertSellerReviewResponse> {
+  const clean = handle.trim().replace(/^@+/, "");
+  return apiSend<ApiUpsertSellerReviewResponse>(
+    `sellers/public/${encodeURIComponent(clean)}/reviews`,
+    {
+      method: "POST",
+      token,
+      body: {
+        rating: payload.rating,
+        comment: payload.comment?.trim() || null,
+        store: NOVA_STORE,
+      },
+    }
+  );
+}
+
+export async function deleteMySellerReview(
+  handle: string,
+  token: string
+): Promise<ApiDeleteSellerReviewResponse> {
+  const clean = handle.trim().replace(/^@+/, "");
+  return apiSend<ApiDeleteSellerReviewResponse>(
+    `sellers/public/${encodeURIComponent(clean)}/reviews/me`,
+    {
+      method: "DELETE",
+      token,
+    }
+  );
+}
+
+export async function deleteSellerReviewAsAdmin(
+  reviewId: string,
+  token: string
+): Promise<ApiDeleteSellerReviewResponse> {
+  return apiSend<ApiDeleteSellerReviewResponse>(
+    `sellers/reviews/${encodeURIComponent(reviewId)}`,
+    {
+      method: "DELETE",
+      token,
+    }
+  );
 }
 
 /** Lectura server-side para SEO / Open Graph de /producto/[slug] */

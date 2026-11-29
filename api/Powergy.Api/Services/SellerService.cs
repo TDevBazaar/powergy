@@ -9,7 +9,8 @@ namespace Powergy.Api.Services;
 
 public sealed class SellerService(
     PowergyDbContext db,
-    IAuditLogService audit) : ISellerService
+    IAuditLogService audit,
+    ISellerReviewService reviews) : ISellerService
 {
     public async Task<PublicSellerResponse?> GetPublicByCodeAsync(
         string code,
@@ -108,6 +109,8 @@ public sealed class SellerService(
                     && (aff.Product.OwnerAdminUserId == null || aff.Product.OwnerAdminUser!.IsActive),
                 cancellationToken);
 
+        var reputation = await reviews.GetReputationAsync(seller, cancellationToken);
+
         return new PublicSellerProfileResponse(
             seller.Id,
             seller.Handle!,
@@ -119,7 +122,8 @@ public sealed class SellerService(
             activeProductCount,
             affiliateEligibleCount,
             affiliatedShowcaseCount,
-            new DateTimeOffset(DateTime.SpecifyKind(seller.CreatedAt, DateTimeKind.Utc)));
+            new DateTimeOffset(DateTime.SpecifyKind(seller.CreatedAt, DateTimeKind.Utc)),
+            reputation);
     }
 
     public async Task<IReadOnlyList<PublicSellerDirectoryItemResponse>> GetPublicDirectoryAsync(
@@ -267,7 +271,7 @@ public sealed class SellerService(
                 await db.SaveChangesAsync(cancellationToken);
             }
 
-            return ToAdminProfile(existing);
+            return ToAdminProfile(existing, await reviews.GetReputationAsync(existing, cancellationToken));
         }
 
         // Las cuentas auto-registradas vía Google operan únicamente en tiendas marketplace (deve / nova-moda).
@@ -306,13 +310,13 @@ public sealed class SellerService(
                     cancellationToken);
             if (concurrent is not null)
             {
-                return ToAdminProfile(concurrent);
+                return ToAdminProfile(concurrent, await reviews.GetReputationAsync(concurrent, cancellationToken));
             }
 
             throw;
         }
 
-        return ToAdminProfile(seller);
+        return ToAdminProfile(seller, await reviews.GetReputationAsync(seller, cancellationToken));
     }
 
     public async Task<AdminSellerProfileResponse> GetAdminProfileAsync(
@@ -333,7 +337,7 @@ public sealed class SellerService(
             await db.SaveChangesAsync(cancellationToken);
         }
 
-        return ToAdminProfile(admin);
+        return ToAdminProfile(admin, await reviews.GetReputationAsync(admin, cancellationToken));
     }
 
     public async Task<AdminSellerProfileResponse> UpdateAdminProfileAsync(
@@ -472,7 +476,7 @@ public sealed class SellerService(
                 cancellationToken);
         }
 
-        return ToAdminProfile(admin);
+        return ToAdminProfile(admin, await reviews.GetReputationAsync(admin, cancellationToken));
     }
 
     private async Task<string> GenerateUniqueHandleAsync(
@@ -580,7 +584,9 @@ public sealed class SellerService(
         return digits;
     }
 
-    private static AdminSellerProfileResponse ToAdminProfile(AdminUser admin)
+    private static AdminSellerProfileResponse ToAdminProfile(
+        AdminUser admin,
+        SellerReputationSummaryResponse? reputation = null)
     {
         var suspendedUntil = admin.SuspendedUntil is null
             ? (DateTimeOffset?)null
@@ -604,7 +610,8 @@ public sealed class SellerService(
             suspendedUntil,
             admin.SuspensionReason,
             isSuspended,
-            admin.SupabaseUserId);
+            admin.SupabaseUserId,
+            reputation);
     }
 
     private static bool IsReferralCodeConflict(DbUpdateException exception) =>

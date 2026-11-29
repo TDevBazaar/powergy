@@ -38,4 +38,6 @@ public sealed class AdminUser
     public ICollection<Product> OwnedProducts { get; set; } = new List<Product>();
     public ICollection<ProductAffiliation> Affiliations { get; set; } = new List<ProductAffiliation>();
     public ICollection<UserNotification> Notifications { get; set; } = new List<UserNotification>();
+    public ICollection<SellerReview> ReceivedReviews { get; set; } = new List<SellerReview>();
+    public ICollection<SellerReview> WrittenReviews { get; set; } = new List<SellerReview>();
 }

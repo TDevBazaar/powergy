@@ -14,11 +14,16 @@ import {
   Share2,
   Sparkles,
   Square,
+  Star,
   Store,
 } from "lucide-react";
 import { toast } from "sonner";
 import { CompleteProfileModal } from "@/components/shop/CompleteProfileModal";
 import { ProductCard } from "@/components/shop/ProductCard";
+import {
+  ReputationBadge,
+  SellerReviewsSection,
+} from "@/components/shop/ReputationBadge";
 import { ShareModal } from "@/components/shop/ShareModal";
 import {
   SharePublicationModal,
@@ -39,6 +44,7 @@ import {
   fetchPublicSellerProfile,
   formatCommissionText,
   type ApiPublicSellerProfile,
+  type ApiSellerReputation,
   type ProductView,
 } from "@/lib/powergy-api";
 import { buildAffiliateProductUrl, normalizeHandle } from "@/lib/referral";
@@ -195,12 +201,16 @@ export function SellerProfileView({
   const isSelectionView = selectedIdsParam.length > 0;
 
   const [activeTabOverride, setActiveTabOverride] = useState<
-    "publicados" | "afiliados" | null
+    "publicados" | "afiliados" | "valoraciones" | null
   >(null);
-  const defaultTab: "publicados" | "afiliados" =
-    route.query.get("tab") === "afiliados" && affiliatedShowcase.length > 0
-      ? "afiliados"
-      : "publicados";
+  const [liveReputation, setLiveReputation] =
+    useState<ApiSellerReputation | null>(null);
+  const defaultTab: "publicados" | "afiliados" | "valoraciones" =
+    route.query.get("tab") === "valoraciones"
+      ? "valoraciones"
+      : route.query.get("tab") === "afiliados" && affiliatedShowcase.length > 0
+        ? "afiliados"
+        : "publicados";
   const activeTab = activeTabOverride ?? defaultTab;
 
   const [authToken, setAuthToken] = useState("");
@@ -337,6 +347,7 @@ export function SellerProfileView({
   }
 
   const isOwnProfile = Boolean(viewerProfile && viewerProfile.id === seller.id);
+  const effectiveReputation = liveReputation ?? seller.reputation ?? null;
 
   const toggleSelectAff = (productId: string) => {
     setSelectedAffIds((prev) =>
@@ -558,12 +569,34 @@ export function SellerProfileView({
                 </p>
               )}
               <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs font-semibold text-muted-foreground">
+                {effectiveReputation && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTabOverride("valoraciones")}
+                    className="transition hover:opacity-85"
+                    title="Ver valoraciones y fidelidad de esta cuenta"
+                  >
+                    <ReputationBadge
+                      reputation={effectiveReputation}
+                      showScore
+                    />
+                  </button>
+                )}
                 <span className="rounded-full border border-border bg-background px-3 py-1 tabular-nums">
                   {seller.activeProductCount}{" "}
                   {seller.activeProductCount === 1
                     ? "producto publicado"
                     : "productos publicados"}
                 </span>
+                {effectiveReputation &&
+                  effectiveReputation.completedSalesCount > 0 && (
+                    <span className="rounded-full border border-border bg-background px-3 py-1 tabular-nums">
+                      {effectiveReputation.completedSalesCount}{" "}
+                      {effectiveReputation.completedSalesCount === 1
+                        ? "venta cerrada"
+                        : "ventas cerradas"}
+                    </span>
+                  )}
                 {seller.affiliateEligibleCount > 0 && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-emerald-800 tabular-nums">
                     <Handshake className="h-3.5 w-3.5" />
@@ -767,6 +800,21 @@ export function SellerProfileView({
                 Recomendados / Afiliados ({affiliatedShowcase.length})
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setActiveTabOverride("valoraciones")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold transition ${
+                activeTab === "valoraciones"
+                  ? "bg-camel-deep text-white"
+                  : "border border-input bg-background text-foreground hover:bg-secondary"
+              }`}
+            >
+              <Star className="h-3.5 w-3.5 fill-current" />
+              Valoraciones y fidelidad
+              {effectiveReputation && effectiveReputation.reviewCount > 0
+                ? ` (${effectiveReputation.averageRating.toFixed(1)} · ${effectiveReputation.reviewCount})`
+                : ""}
+            </button>
           </div>
         )}
       </section>
@@ -893,6 +941,17 @@ export function SellerProfileView({
             })}
           </div>
         )
+      ) : activeTab === "valoraciones" ? (
+        <SellerReviewsSection
+          sellerHandle={seller.handle}
+          sellerName={seller.displayName}
+          initialReputation={effectiveReputation}
+          authToken={authToken}
+          isOwnProfile={isOwnProfile}
+          isSuperAdminViewer={viewerProfile?.role === "admin"}
+          onRequireLogin={triggerGoogleLogin}
+          onReputationUpdated={setLiveReputation}
+        />
       ) : (
         <div className="mt-6">
           <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 text-xs text-emerald-950">

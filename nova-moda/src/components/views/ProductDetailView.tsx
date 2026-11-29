@@ -28,6 +28,7 @@ import { LazyImage } from "@/components/shop/LazyImage";
 import { QuantityStepper } from "@/components/shop/QuantityStepper";
 import { SectionTitle } from "@/components/shop/Bits";
 import { EmptyState } from "@/components/shop/EmptyState";
+import { ReputationBadge } from "@/components/shop/ReputationBadge";
 import {
   FacebookIcon,
   ShareModal,
@@ -532,9 +533,17 @@ export function ProductDetailView({
                   <p className="truncate text-xs font-bold text-foreground">
                     {product.owner.displayName}
                   </p>
-                  <p className="truncate font-mono text-[11px] text-muted-foreground">
-                    @{product.owner.handle}
-                  </p>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                    <p className="truncate font-mono text-[11px] text-muted-foreground">
+                      @{product.owner.handle}
+                    </p>
+                    {product.owner.reputation && (
+                      <ReputationBadge
+                        reputation={product.owner.reputation}
+                        size="xs"
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
               <a

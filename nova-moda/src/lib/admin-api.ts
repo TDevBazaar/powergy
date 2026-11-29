@@ -9,6 +9,7 @@ import {
   type ApiCategory,
   type ApiPage,
   type ApiProduct,
+  type ApiSellerReputation,
   type CommissionPayoutStatus,
 } from "./powergy-api";
 
@@ -137,6 +138,7 @@ export interface AdminSellerProfile {
   suspensionReason: string | null;
   isSuspended: boolean;
   supabaseUserId: string;
+  reputation?: ApiSellerReputation | null;
 }
 
 export interface UpdateAdminSellerProfilePayload {

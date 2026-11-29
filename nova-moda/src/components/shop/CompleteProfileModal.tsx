@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Loader2, LogOut, MessageCircle, ShieldCheck, User } from "lucide-react";
 import { toast } from "sonner";
 import { AdminModal } from "@/components/admin/AdminModal";
+import { ProfileAvatarUploader } from "@/components/shop/ProfileAvatarUploader";
 import {
   updateAdminSellerProfile,
   type AdminSellerProfile,
@@ -39,6 +40,9 @@ export function CompleteProfileModal({
   const [whatsAppPhone, setWhatsAppPhone] = useState(
     profile?.whatsAppPhone?.trim() || ""
   );
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(
+    profile?.avatarUrl ?? null
+  );
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -71,6 +75,7 @@ export function CompleteProfileModal({
         whatsAppPhone: cleanPhone,
         handle: profile.handle,
         bio: profile.bio,
+        avatarUrl: avatarUrl ?? "",
         affiliateOrderRouting: profile.affiliateOrderRouting,
         ...(profile.role === "admin" && profile.referralCode
           ? { referralCode: profile.referralCode }
@@ -106,6 +111,15 @@ export function CompleteProfileModal({
       description={`Necesitamos tu nombre y número de WhatsApp para ${contextLabel}. Solo tendrás que llenarlo esta vez.`}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
+        <ProfileAvatarUploader
+          avatarUrl={avatarUrl}
+          displayName={displayName || profile.displayName}
+          supabaseUserId={profile.supabaseUserId}
+          disabled={saving}
+          compact
+          onChange={(nextUrl) => setAvatarUrl(nextUrl)}
+        />
+
         <div>
           <label
             htmlFor="nova-onboarding-display-name"

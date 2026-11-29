@@ -14,6 +14,8 @@ import {
   UserCheck,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ProfileAvatarUploader } from "@/components/shop/ProfileAvatarUploader";
+import { AccountFidelityCard } from "@/components/shop/ReputationBadge";
 import { FacebookIcon, WhatsAppIcon } from "@/components/shop/ShareModal";
 import {
   updateAdminSellerProfile,
@@ -56,6 +58,9 @@ export function SellerLinkTab({
   const [displayName, setDisplayName] = useState(profile?.displayName ?? "");
   const [handle, setHandle] = useState(profile?.handle ?? "");
   const [bio, setBio] = useState(profile?.bio ?? "");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(
+    profile?.avatarUrl ?? null
+  );
   const [whatsAppPhone, setWhatsAppPhone] = useState(
     profile?.whatsAppPhone ?? ""
   );
@@ -90,6 +95,39 @@ export function SellerLinkTab({
       toast.success(label, { description: url });
     } catch {
       toast.info("Copia manualmente:", { description: url });
+    }
+  };
+
+  const handleAvatarChange = async (nextUrl: string | null) => {
+    setAvatarUrl(nextUrl);
+    if (!profile) return;
+    try {
+      const updated = await updateAdminSellerProfile(token, {
+        displayName: displayName.trim() || profile.displayName || null,
+        handle: normalizeHandle(handle.trim()) ?? profile.handle,
+        bio: bio.trim() || null,
+        avatarUrl: nextUrl ?? "",
+        whatsAppPhone:
+          normalizeWhatsAppPhone(whatsAppPhone.trim()) ?? profile.whatsAppPhone,
+        affiliateOrderRouting: routing,
+        ...(isSuperAdmin
+          ? {
+              referralCode:
+                normalizeReferralCode(referralCode.trim()) ??
+                profile.referralCode,
+            }
+          : {}),
+      });
+      onUpdated(updated);
+      toast.success(
+        nextUrl ? "Foto de perfil actualizada" : "Foto de perfil eliminada"
+      );
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Subimos la foto, pero pulsa «Guardar perfil» para aplicarla."
+      );
     }
   };
 
@@ -140,6 +178,7 @@ export function SellerLinkTab({
         displayName: cleanName,
         handle: validHandle,
         bio: bio.trim() || null,
+        avatarUrl: avatarUrl ?? "",
         whatsAppPhone: validPhone,
         affiliateOrderRouting: routing,
         ...(isSuperAdmin ? { referralCode: validCode } : {}),
@@ -167,11 +206,20 @@ export function SellerLinkTab({
             Mi perfil público de vendedor y afiliados
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            Configura tu nombre, tu <span className="font-mono font-semibold">@usuario</span>{" "}
-            público, tu número de WhatsApp para recibir pedidos y cómo prefieres
-            atender las ventas traídas por tus afiliados.
+            Configura tu foto de perfil, nombre,{" "}
+            <span className="font-mono font-semibold">@usuario</span> público,
+            número de WhatsApp para recibir pedidos y cómo prefieres atender las
+            ventas traídas por tus afiliados.
           </p>
         </div>
+
+        <ProfileAvatarUploader
+          avatarUrl={avatarUrl}
+          displayName={displayName || profile?.displayName}
+          supabaseUserId={profile?.supabaseUserId}
+          disabled={saving}
+          onChange={handleAvatarChange}
+        />
 
         <div className="grid gap-3.5 sm:grid-cols-2">
           <div>
@@ -330,7 +378,10 @@ export function SellerLinkTab({
         </div>
       </form>
 
-      <aside className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-2xs sm:p-6 lg:col-span-5">
+      <div className="space-y-4 lg:col-span-5">
+        <AccountFidelityCard reputation={profile?.reputation} />
+
+        <aside className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-2xs sm:p-6">
         <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-secondary text-camel-deep">
           <Link2 className="h-5 w-5" />
         </span>
@@ -460,7 +511,8 @@ export function SellerLinkTab({
             de afiliado.
           </p>
         )}
-      </aside>
+        </aside>
+      </div>
     </div>
   );
 }

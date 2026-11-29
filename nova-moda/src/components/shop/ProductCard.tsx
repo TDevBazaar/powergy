@@ -7,6 +7,7 @@ import {
   Share2,
   ShoppingBag,
   ShoppingCart,
+  Star,
   Store,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -240,10 +241,25 @@ export function ProductCard({
         {product.owner?.handle && (
           <a
             href={href(`/vendedor/${encodeURIComponent(product.owner.handle)}`)}
-            className="mt-0.5 inline-flex max-w-full items-center gap-1 text-[11px] font-medium text-muted-foreground transition hover:text-camel-deep"
+            className="mt-0.5 inline-flex max-w-full items-center gap-1.5 text-[11px] font-medium text-muted-foreground transition hover:text-camel-deep"
           >
-            <Store className="h-3 w-3 shrink-0" />
+            {product.owner.avatarUrl ? (
+              <img
+                src={product.owner.avatarUrl}
+                alt={product.owner.displayName}
+                className="h-4 w-4 shrink-0 rounded-full border border-border object-cover"
+              />
+            ) : (
+              <Store className="h-3 w-3 shrink-0" />
+            )}
             <span className="truncate">Por {product.owner.displayName}</span>
+            {product.owner.reputation &&
+              product.owner.reputation.reviewCount > 0 && (
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-bold text-foreground tabular-nums">
+                  <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-500" />
+                  {product.owner.reputation.averageRating.toFixed(1)}
+                </span>
+              )}
           </a>
         )}
 

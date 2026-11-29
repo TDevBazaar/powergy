@@ -1,4 +1,5 @@
 import { ImageResponse } from "next/og";
+import sharp from "sharp";
 import { formatPrice, formatPriceLabel } from "@/lib/format";
 import type { OrderPreviewData, OrderPreviewLine } from "@/lib/order-preview";
 import {
@@ -842,19 +843,16 @@ export async function renderOrderPreviewResponse(
     };
   });
 
-  const headers = {
-    "Content-Type": "image/png",
-    "Cache-Control":
-      "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800",
-  };
+  const cacheControl =
+    "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800";
 
+  let pngBytes: Buffer;
   try {
     const imageRes = new ImageResponse(
       renderCollageJsx(order, tiles, extraLines),
       { width: WIDTH, height: HEIGHT }
     );
-    const pngBytes = Buffer.from(await imageRes.arrayBuffer());
-    return new Response(pngBytes, { status: 200, headers });
+    pngBytes = Buffer.from(await imageRes.arrayBuffer());
   } catch {
     const fallbackTiles: PreviewTile[] = visibleLines.map((line) => ({
       line,
@@ -864,7 +862,34 @@ export async function renderOrderPreviewResponse(
       renderCollageJsx(order, fallbackTiles, extraLines),
       { width: WIDTH, height: HEIGHT }
     );
-    const pngBytes = Buffer.from(await fallbackRes.arrayBuffer());
-    return new Response(pngBytes, { status: 200, headers });
+    pngBytes = Buffer.from(await fallbackRes.arrayBuffer());
+  }
+
+  try {
+    let jpegBytes = await sharp(pngBytes)
+      .jpeg({ quality: 82, mozjpeg: true, progressive: false })
+      .toBuffer();
+    if (jpegBytes.byteLength > 240 * 1024) {
+      jpegBytes = await sharp(pngBytes)
+        .jpeg({ quality: 68, mozjpeg: true, progressive: false })
+        .toBuffer();
+    }
+    return new Response(new Uint8Array(jpegBytes), {
+      status: 200,
+      headers: {
+        "Content-Type": "image/jpeg",
+        "Content-Length": String(jpegBytes.byteLength),
+        "Cache-Control": cacheControl,
+      },
+    });
+  } catch {
+    return new Response(new Uint8Array(pngBytes), {
+      status: 200,
+      headers: {
+        "Content-Type": "image/png",
+        "Content-Length": String(pngBytes.byteLength),
+        "Cache-Control": cacheControl,
+      },
+    });
   }
 }
