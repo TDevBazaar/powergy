@@ -19,7 +19,8 @@ export const novaSiteConfig = {
   creatorName: "Deve",
   creatorUrl: "https://deve-blush.vercel.app",
   googleSiteVerification:
-    process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim() || undefined,
+    process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim() ||
+    "ZJBgs5uRRdwMXnTWziBzkoM8xVjRimTIMcBDCL9FToc",
   contact: {
     whatsappNumber: WHATSAPP_PHONE.replace(/[^\d]/g, ""),
     addressLocality: "La Habana",
