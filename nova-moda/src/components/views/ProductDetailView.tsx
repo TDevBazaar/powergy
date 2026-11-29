@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowLeft,
   ChevronRight,
@@ -53,21 +53,34 @@ import {
 } from "@/lib/powergy-api";
 import { categoryMedia } from "@/lib/category-media";
 import { formatPrice, formatPriceLabel } from "@/lib/format";
-import { buildAffiliateProductUrl } from "@/lib/referral";
+import {
+  AFFILIATE_QUERY_PARAM,
+  REFERRAL_QUERY_PARAM,
+  buildAffiliateProductUrl,
+  captureReferralFromUrl,
+  normalizeHandle,
+  normalizeReferralCode,
+  readStoredReferral,
+} from "@/lib/referral";
 import { href, navigate } from "@/lib/router";
 import {
   buildFacebookShareUrl,
+  buildProductInquiryMessage,
+  buildProductQuickOrderUrl,
   buildProductShareMessage,
   buildProductShareUrl,
   buildSharePreviewImagePath,
   buildWhatsAppShareUrl,
 } from "@/lib/share";
+import { novaSiteConfig } from "@/lib/site";
 import { useNova } from "@/lib/store";
 import { getSupabaseClient } from "@/lib/supabase";
 import type { Product } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { whatsappUrl } from "@/lib/whatsapp";
 import { toast } from "sonner";
+
+const emptySubscribe = () => () => {};
 
 export function ProductDetailView({
   productId,
@@ -110,6 +123,12 @@ export function ProductDetailView({
   const toggleFavorite = useNova((s) => s.toggleFavorite);
   const addToCart = useNova((s) => s.addToCart);
   const setCartQty = useNova((s) => s.setQty);
+  const isClient = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+  const handledQuickOrderRef = useRef<string | null>(null);
   const isFavorite = useNova((s) =>
     s.favorites.includes(product?.id ?? productId)
   );
@@ -171,6 +190,39 @@ export function ProductDetailView({
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!product || typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("pedir") !== "1") return;
+    if (handledQuickOrderRef.current === product.id) return;
+    handledQuickOrderRef.current = product.id;
+
+    captureReferralFromUrl();
+
+    const rawQty = Number.parseInt(params.get("qty") ?? "1", 10);
+    const requestedQty = Number.isFinite(rawQty)
+      ? Math.min(99, Math.max(1, rawQty))
+      : 1;
+
+    useCatalogStore.getState().registerProducts([product]);
+    const existingQty =
+      useNova.getState().cart.find((item) => item.productId === product.id)
+        ?.qty ?? 0;
+    if (existingQty === 0) {
+      addToCart({ productId: product.id, qty: requestedQty });
+    } else if (requestedQty > existingQty) {
+      setCartQty(product.id, requestedQty);
+    }
+
+    params.delete("pedir");
+    params.delete("qty");
+    const cleanSearch = params.toString();
+    const cleanUrl = `${window.location.pathname}${cleanSearch ? `?${cleanSearch}` : ""}`;
+    window.history.replaceState(null, "", cleanUrl);
+
+    navigate("/pedido");
+  }, [product, addToCart, setCartQty]);
 
   useEffect(() => {
     if (!product) return;
@@ -287,10 +339,41 @@ export function ProductDetailView({
   );
   const productShareQuote = `${product.name} (${formatPriceLabel(product.price)}) en NOVA MODA`;
 
+  const activeReferral = isClient
+    ? (() => {
+        const params = new URLSearchParams(window.location.search);
+        const fromAff = normalizeHandle(params.get(AFFILIATE_QUERY_PARAM));
+        if (fromAff) return { kind: "affiliate" as const, code: fromAff };
+        const fromLegacy = normalizeReferralCode(
+          params.get(REFERRAL_QUERY_PARAM)
+        );
+        if (fromLegacy) return { kind: "legacy" as const, code: fromLegacy };
+        return readStoredReferral();
+      })()
+    : null;
+
+  const siteOrigin = isClient ? window.location.origin : novaSiteConfig.siteUrl;
+  const quickOrderInquiryUrl = buildProductQuickOrderUrl(
+    product.slug || product.id,
+    {
+      qty,
+      affiliateHandle:
+        activeReferral?.kind === "affiliate" ? activeReferral.code : null,
+      referralCode:
+        activeReferral?.kind === "legacy" ? activeReferral.code : null,
+      origin: siteOrigin,
+    }
+  );
   const directWhatsAppUrl = whatsappUrl(
-    `Hola${product.owner?.displayName ? ` ${product.owner.displayName}` : " NOVA MODA"}, tengo una consulta sobre: ${product.name} (${formatPriceLabel(
-      product.price
-    )}).`,
+    buildProductInquiryMessage(
+      { name: product.name, price: product.price },
+      quickOrderInquiryUrl,
+      {
+        sellerName: product.owner?.displayName,
+        qty,
+        storeName: "NOVA MODA",
+      }
+    ),
     product.owner?.whatsAppPhone ?? null
   );
 
