@@ -11,7 +11,12 @@ export type Product = ProductView;
 /** Categoría de la tienda */
 export type Category = CategoryView;
 
-export type SortId = "destacados" | "precio-asc" | "precio-desc" | "nuevos";
+export type SortId =
+  | "recientes"
+  | "destacados"
+  | "precio-asc"
+  | "precio-desc"
+  | "nuevos";
 
 export interface FilterState {
   q: string;
@@ -20,6 +25,7 @@ export interface FilterState {
   maxPrice: number;
   sort: SortId;
   onlyOffers: boolean;
+  onlyAffiliates?: boolean;
 }
 
 /* ── Carrito y pedidos ───────────────────────────────────────── */

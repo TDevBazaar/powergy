@@ -1,0 +1,723 @@
+import { ImageResponse } from "next/og";
+import { formatPrice, formatPriceLabel } from "@/lib/format";
+import { fetchSafeOgDataUri } from "@/lib/order-preview-server";
+import { fetchProductServerSide, type ProductView } from "@/lib/powergy-api";
+import {
+  fetchProductsByIdsServer,
+  fetchPublicAffiliateShowcaseServer,
+  fetchPublicSellerProfileServer,
+  fetchStoreCategoriesServer,
+  fetchStoreProductsServer,
+} from "@/lib/powergy-server";
+import { cleanPublicationTitle, parseSelectedProductIds } from "@/lib/share";
+
+const WIDTH = 800;
+const HEIGHT = 420;
+
+interface CollageTile {
+  product: ProductView;
+  dataUri: string | null;
+}
+
+function truncate(text: string, maxLen: number): string {
+  const clean = text.trim().replace(/\s+/g, " ");
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
+}
+
+function initialFor(name: string): string {
+  const first = name.trim().charAt(0).toUpperCase();
+  return /[A-Z0-9ÁÉÍÓÚÑ]/i.test(first) ? first : "N";
+}
+
+function ProductTile({
+  tile,
+  width,
+  height,
+  borderRadius = 16,
+  showPrice = true,
+  extraOverlay,
+}: {
+  tile: CollageTile;
+  width: number;
+  height: number;
+  borderRadius?: number;
+  showPrice?: boolean;
+  extraOverlay?: string;
+}) {
+  const priceLabel = formatPriceLabel(tile.product.price);
+  return (
+    <div
+      style={{
+        display: "flex",
+        position: "relative",
+        width,
+        height,
+        borderRadius,
+        overflow: "hidden",
+        backgroundColor: "#EFE6D6",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+      }}
+    >
+      {tile.dataUri ? (
+        <img
+          src={tile.dataUri}
+          alt={tile.product.name}
+          width={width}
+          height={height}
+          style={{ width, height, objectFit: "cover" }}
+        />
+      ) : (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            width: "100%",
+            height: "100%",
+            backgroundColor: "#E9DCC6",
+            color: "#8F6A4B",
+          }}
+        >
+          <span
+            style={{
+              fontSize: Math.max(24, Math.round(width * 0.24)),
+              fontWeight: 800,
+              color: "#5C4633",
+            }}
+          >
+            {initialFor(tile.product.name)}
+          </span>
+        </div>
+      )}
+
+      {showPrice && !extraOverlay && (
+        <div
+          style={{
+            display: "flex",
+            position: "absolute",
+            bottom: 8,
+            left: 8,
+            backgroundColor: "rgba(34, 28, 21, 0.86)",
+            color: "#FBF6EE",
+            borderRadius: 999,
+            padding: "4px 10px",
+            fontSize: 13,
+            fontWeight: 700,
+          }}
+        >
+          {priceLabel}
+        </div>
+      )}
+
+      {tile.product.discountPercent &&
+        tile.product.discountPercent > 0 &&
+        !extraOverlay && (
+          <div
+            style={{
+              display: "flex",
+              position: "absolute",
+              top: 8,
+              right: 8,
+              backgroundColor: "#B3402E",
+              color: "#FBF6EE",
+              borderRadius: 999,
+              padding: "3px 9px",
+              fontSize: 12,
+              fontWeight: 800,
+            }}
+          >
+            -{tile.product.discountPercent}%
+          </div>
+        )}
+
+      {extraOverlay && (
+        <div
+          style={{
+            display: "flex",
+            position: "absolute",
+            inset: 0,
+            backgroundColor: "rgba(34, 28, 21, 0.64)",
+            color: "#FBF6EE",
+            alignItems: "center",
+            justifyContent: "center",
+            fontSize: 28,
+            fontWeight: 800,
+          }}
+        >
+          {extraOverlay}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function renderSingleProductCard(product: ProductView, dataUri: string | null) {
+  const hasDiscount =
+    product.onSale &&
+    product.discountPercent !== null &&
+    product.discountPercent > 0 &&
+    product.price > 0 &&
+    product.originalPrice > product.price;
+
+  return new ImageResponse(
+    (
+      <div
+        style={{
+          display: "flex",
+          width: WIDTH,
+          height: HEIGHT,
+          backgroundColor: "#F7F1E8",
+          padding: 24,
+          gap: 24,
+          fontFamily: "sans-serif",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            position: "relative",
+            width: 340,
+            height: 372,
+            borderRadius: 24,
+            overflow: "hidden",
+            backgroundColor: "#EFE6D6",
+            alignItems: "center",
+            justifyContent: "center",
+            flexShrink: 0,
+          }}
+        >
+          {dataUri ? (
+            <img
+              src={dataUri}
+              alt={product.name}
+              width={340}
+              height={372}
+              style={{ width: 340, height: 372, objectFit: "cover" }}
+            />
+          ) : (
+            <div
+              style={{
+                display: "flex",
+                width: "100%",
+                height: "100%",
+                backgroundColor: "#E9DCC6",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 72,
+                fontWeight: 800,
+                color: "#5C4633",
+              }}
+            >
+              {initialFor(product.name)}
+            </div>
+          )}
+
+          {hasDiscount && (
+            <div
+              style={{
+                display: "flex",
+                position: "absolute",
+                top: 14,
+                left: 14,
+                backgroundColor: "#B3402E",
+                color: "#FBF6EE",
+                borderRadius: 999,
+                padding: "6px 14px",
+                fontSize: 15,
+                fontWeight: 800,
+              }}
+            >
+              -{product.discountPercent}% OFF
+            </div>
+          )}
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            flex: 1,
+            paddingTop: 6,
+            paddingBottom: 6,
+          }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <span
+                style={{
+                  backgroundColor: "#221C15",
+                  color: "#FBF6EE",
+                  borderRadius: 999,
+                  padding: "5px 12px",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  letterSpacing: 1.5,
+                }}
+              >
+                NOVA MODA
+              </span>
+              <span
+                style={{
+                  backgroundColor: "#EFE6D6",
+                  color: "#8F6A4B",
+                  borderRadius: 999,
+                  padding: "5px 12px",
+                  fontSize: 12,
+                  fontWeight: 700,
+                }}
+              >
+                {truncate(product.categoryName || "Colección", 22)}
+              </span>
+            </div>
+
+            <div
+              style={{
+                fontSize: 30,
+                fontWeight: 800,
+                lineHeight: 1.16,
+                color: "#221C15",
+              }}
+            >
+              {truncate(product.name, 62)}
+            </div>
+
+            {product.description && (
+              <div
+                style={{
+                  fontSize: 15,
+                  lineHeight: 1.4,
+                  color: "#6B5E4E",
+                }}
+              >
+                {truncate(product.description, 105)}
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: 12 }}>
+              <span
+                style={{
+                  fontSize: 38,
+                  fontWeight: 800,
+                  color: hasDiscount ? "#B3402E" : "#221C15",
+                }}
+              >
+                {formatPriceLabel(product.price)}
+              </span>
+              {hasDiscount && (
+                <span
+                  style={{
+                    fontSize: 20,
+                    fontWeight: 600,
+                    color: "#9E907D",
+                    textDecoration: "line-through",
+                  }}
+                >
+                  {formatPrice(product.originalPrice)}
+                </span>
+              )}
+            </div>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                borderTop: "1px solid #E3D5BF",
+                paddingTop: 12,
+              }}
+            >
+              <span style={{ fontSize: 13, fontWeight: 700, color: "#6B5E4E" }}>
+                {product.owner?.displayName
+                  ? `Por ${truncate(product.owner.displayName, 24)}`
+                  : "Ropa y Accesorios · WhatsApp"}
+              </span>
+              <span
+                style={{
+                  backgroundColor: "#B08968",
+                  color: "#FFFFFF",
+                  borderRadius: 999,
+                  padding: "6px 14px",
+                  fontSize: 13,
+                  fontWeight: 700,
+                }}
+              >
+                Ver prenda →
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    ),
+    {
+      width: WIDTH,
+      height: HEIGHT,
+      headers: {
+        "Cache-Control":
+          "public, max-age=120, s-maxage=300, stale-while-revalidate=600",
+      },
+    }
+  );
+}
+
+function renderCollageCard({
+  heading,
+  subheading,
+  badgeText,
+  tiles,
+  totalCount,
+}: {
+  heading: string;
+  subheading: string;
+  badgeText: string;
+  tiles: CollageTile[];
+  totalCount: number;
+}) {
+  const shown = tiles.slice(0, 4);
+  const extra = Math.max(0, totalCount - shown.length);
+
+  return new ImageResponse(
+    (
+      <div
+        style={{
+          display: "flex",
+          width: WIDTH,
+          height: HEIGHT,
+          backgroundColor: "#F7F1E8",
+          padding: 22,
+          gap: 22,
+          fontFamily: "sans-serif",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            width: 318,
+            paddingTop: 6,
+            paddingBottom: 6,
+            flexShrink: 0,
+          }}
+        >
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <span
+                style={{
+                  backgroundColor: "#221C15",
+                  color: "#FBF6EE",
+                  borderRadius: 999,
+                  padding: "5px 12px",
+                  fontSize: 12,
+                  fontWeight: 800,
+                  letterSpacing: 1.5,
+                }}
+              >
+                NOVA MODA
+              </span>
+              <span
+                style={{
+                  backgroundColor: "#E9DCC6",
+                  color: "#5C4633",
+                  borderRadius: 999,
+                  padding: "5px 10px",
+                  fontSize: 11,
+                  fontWeight: 700,
+                }}
+              >
+                {badgeText}
+              </span>
+            </div>
+
+            <div
+              style={{
+                fontSize: 30,
+                fontWeight: 800,
+                lineHeight: 1.15,
+                color: "#221C15",
+              }}
+            >
+              {truncate(heading, 52)}
+            </div>
+
+            <div
+              style={{
+                fontSize: 15,
+                lineHeight: 1.4,
+                color: "#6B5E4E",
+              }}
+            >
+              {truncate(subheading, 95)}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {shown.slice(0, 3).map((t) => (
+              <div
+                key={t.product.id}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 8,
+                  fontSize: 13,
+                  color: "#221C15",
+                  backgroundColor: "#FFFDF9",
+                  border: "1px solid #E6DCC9",
+                  borderRadius: 12,
+                  padding: "6px 10px",
+                }}
+              >
+                <span style={{ fontWeight: 600 }}>
+                  {truncate(t.product.name, 26)}
+                </span>
+                <span style={{ fontWeight: 800, color: "#8F6A4B" }}>
+                  {formatPriceLabel(t.product.price)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            flex: 1,
+            gap: 10,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          {shown.length === 0 ? (
+            <div
+              style={{
+                display: "flex",
+                width: "100%",
+                height: "100%",
+                borderRadius: 22,
+                backgroundColor: "#EFE6D6",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "#5C4633",
+                fontSize: 22,
+                fontWeight: 800,
+              }}
+            >
+              Ver catálogo en NOVA MODA
+            </div>
+          ) : shown.length === 1 ? (
+            <ProductTile
+              tile={shown[0]}
+              width={416}
+              height={376}
+              borderRadius={20}
+            />
+          ) : shown.length === 2 ? (
+            <div
+              style={{
+                display: "flex",
+                gap: 10,
+                width: "100%",
+                height: "100%",
+              }}
+            >
+              <ProductTile
+                tile={shown[0]}
+                width={203}
+                height={376}
+                borderRadius={18}
+              />
+              <ProductTile
+                tile={shown[1]}
+                width={203}
+                height={376}
+                borderRadius={18}
+              />
+            </div>
+          ) : shown.length === 3 ? (
+            <div
+              style={{
+                display: "flex",
+                gap: 10,
+                width: "100%",
+                height: "100%",
+              }}
+            >
+              <ProductTile
+                tile={shown[0]}
+                width={226}
+                height={376}
+                borderRadius={18}
+              />
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                <ProductTile
+                  tile={shown[1]}
+                  width={180}
+                  height={183}
+                  borderRadius={16}
+                />
+                <ProductTile
+                  tile={shown[2]}
+                  width={180}
+                  height={183}
+                  borderRadius={16}
+                />
+              </div>
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: 10,
+                width: 416,
+                height: 376,
+              }}
+            >
+              <ProductTile
+                tile={shown[0]}
+                width={203}
+                height={183}
+                borderRadius={16}
+              />
+              <ProductTile
+                tile={shown[1]}
+                width={203}
+                height={183}
+                borderRadius={16}
+              />
+              <ProductTile
+                tile={shown[2]}
+                width={203}
+                height={183}
+                borderRadius={16}
+              />
+              <ProductTile
+                tile={shown[3]}
+                width={203}
+                height={183}
+                borderRadius={16}
+                extraOverlay={extra > 0 ? `+${extra}` : undefined}
+              />
+            </div>
+          )}
+        </div>
+      </div>
+    ),
+    {
+      width: WIDTH,
+      height: HEIGHT,
+      headers: {
+        "Cache-Control":
+          "public, max-age=120, s-maxage=300, stale-while-revalidate=600",
+      },
+    }
+  );
+}
+
+export async function renderSharePreviewImage(params: {
+  product?: string | null;
+  handle?: string | null;
+  sel?: string | null;
+  titulo?: string | null;
+  tab?: string | null;
+}): Promise<ImageResponse> {
+  const productSlug = params.product?.trim();
+  if (productSlug) {
+    const product = await fetchProductServerSide(productSlug);
+    if (product) {
+      const dataUri = await fetchSafeOgDataUri(product.image);
+      return renderSingleProductCard(product, dataUri);
+    }
+  }
+
+  const cleanHandle = params.handle?.trim().replace(/^@+/, "") || "";
+  const selectedIds = parseSelectedProductIds(params.sel);
+  const customTitle = cleanPublicationTitle(params.titulo);
+  const isAffiliateTab = params.tab === "afiliados" && selectedIds.length === 0;
+
+  if (cleanHandle) {
+    const [seller, categories] = await Promise.all([
+      fetchPublicSellerProfileServer(cleanHandle, 60),
+      fetchStoreCategoriesServer(120),
+    ]);
+
+    let products: ProductView[] = [];
+    let totalCount = 0;
+
+    if (selectedIds.length > 0) {
+      products = await fetchProductsByIdsServer(selectedIds, categories, 60);
+      totalCount = products.length;
+    } else if (isAffiliateTab) {
+      const showcase = await fetchPublicAffiliateShowcaseServer(
+        cleanHandle,
+        categories,
+        60
+      );
+      products = showcase?.products ?? [];
+      totalCount = products.length;
+    } else {
+      const page = await fetchStoreProductsServer(
+        { ownerHandle: cleanHandle, sort: "recientes", page: 1, pageSize: 8 },
+        categories,
+        60
+      );
+      products = page.items;
+      totalCount = Math.max(page.totalItems, products.length);
+    }
+
+    const previewSlice = products.slice(0, 4);
+    const dataUris = await Promise.all(
+      previewSlice.map((p) => fetchSafeOgDataUri(p.image))
+    );
+    const tiles: CollageTile[] = previewSlice.map((product, index) => ({
+      product,
+      dataUri: dataUris[index] ?? null,
+    }));
+
+    const sellerName = seller?.displayName || `@${cleanHandle}`;
+    const heading =
+      customTitle ||
+      (selectedIds.length > 0
+        ? `Selección de ${sellerName}`
+        : isAffiliateTab
+          ? `Recomendados por ${sellerName}`
+          : sellerName);
+    const subheading =
+      selectedIds.length > 0
+        ? `${totalCount} ${totalCount === 1 ? "producto elegido" : "productos elegidos"} por @${cleanHandle} para esta publicación.`
+        : isAffiliateTab
+          ? `Vitrina con ${totalCount} ${totalCount === 1 ? "producto recomendado" : "productos recomendados"} por @${cleanHandle}.`
+          : seller?.bio?.trim() ||
+            `Explora ${totalCount} ${totalCount === 1 ? "producto disponible" : "productos disponibles"} de @${cleanHandle}.`;
+    const badgeText =
+      selectedIds.length > 0
+        ? `${totalCount} SELECCIONADOS`
+        : isAffiliateTab
+          ? "VITRINA AFILIADO"
+          : `${totalCount} PRODUCTOS`;
+
+    return renderCollageCard({
+      heading,
+      subheading,
+      badgeText,
+      tiles,
+      totalCount,
+    });
+  }
+
+  return renderCollageCard({
+    heading: "NOVA MODA",
+    subheading:
+      "Ropa y accesorios en una paleta cálida. Explora el catálogo y confirma tu pedido por WhatsApp.",
+    badgeText: "CATÁLOGO",
+    tiles: [],
+    totalCount: 0,
+  });
+}

@@ -28,7 +28,11 @@ public sealed record AuthenticatedActor(
         !IsActive || (SuspendedUntil.HasValue && SuspendedUntil.Value > DateTime.UtcNow);
 
     public bool CanAccessStore(string store) =>
-        IsSuperAdmin || string.Equals(AllowedStore, store, StringComparison.OrdinalIgnoreCase);
+        IsSuperAdmin
+        || string.Equals(AllowedStore, store, StringComparison.OrdinalIgnoreCase)
+        || (IsSeller
+            && StoreKeys.IsMarketplace(store)
+            && (AllowedStore is null || StoreKeys.IsMarketplace(AllowedStore)));
 
     public void EnsureStoreAccess(string store)
     {

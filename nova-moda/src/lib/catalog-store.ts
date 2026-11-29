@@ -77,13 +77,17 @@ function mergeProducts(
     if (
       !prev ||
       prev.createdAt !== item.createdAt ||
+      prev.bumpedAt !== item.bumpedAt ||
       prev.price !== item.price ||
       prev.originalPrice !== item.originalPrice ||
       prev.discountPercent !== item.discountPercent ||
       prev.onSale !== item.onSale ||
       prev.image !== item.image ||
       prev.name !== item.name ||
-      prev.category !== item.category
+      prev.category !== item.category ||
+      prev.allowAffiliates !== item.allowAffiliates ||
+      prev.affiliateCommissionValue !== item.affiliateCommissionValue ||
+      prev.owner?.handle !== item.owner?.handle
     ) {
       next[item.id] = item;
       changed = true;
@@ -161,7 +165,7 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
         { featured: true, page: 1, pageSize: 8, sort: "destacados" },
         catMap
       ),
-      fetchProductsPage({ page: 1, pageSize: 6, sort: "nuevos" }, catMap),
+      fetchProductsPage({ page: 1, pageSize: 6, sort: "recientes" }, catMap),
       fetchProductsPage(
         { onSale: true, page: 1, pageSize: 1, sort: "destacados" },
         catMap

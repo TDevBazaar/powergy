@@ -19,7 +19,7 @@ public static class ProductSortModes
         var value = sort?.Trim().ToLowerInvariant();
         if (string.IsNullOrEmpty(value))
         {
-            return StoreKeys.Deve.Equals(store, StringComparison.OrdinalIgnoreCase)
+            return StoreKeys.IsMarketplace(store)
                 ? Recientes
                 : Destacados;
         }

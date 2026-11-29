@@ -15,8 +15,27 @@ public static class StoreKeys
     /// <summary>Tienda marketplace multi-vendedor de Deve.</summary>
     public const string Deve = "deve";
 
+    /// <summary>Tienda marketplace multi-vendedor de NOVA MODA.</summary>
+    public const string NovaModa = "nova-moda";
+
     /// <summary>Tienda aplicada cuando la petición no indica ninguna.</summary>
     public const string Default = Powergy;
+
+    /// <summary>
+    /// Indica si la tienda opera en modo marketplace multi-vendedor (autenticación
+    /// Google, perfil obligatorio, afiliados por producto y renovación cada 24h).
+    /// </summary>
+    public static bool IsMarketplace(string? store)
+    {
+        if (string.IsNullOrWhiteSpace(store))
+        {
+            return false;
+        }
+
+        var normalized = store.Trim();
+        return Deve.Equals(normalized, StringComparison.OrdinalIgnoreCase)
+            || NovaModa.Equals(normalized, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// Normaliza la clave recibida (minúsculas, sin espacios) y devuelve

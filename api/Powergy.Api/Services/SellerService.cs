@@ -54,12 +54,18 @@ public sealed class SellerService(
         }
 
         var resolvedStore = StoreKeys.Resolve(store ?? StoreKeys.Deve);
+        var isMarketplace = StoreKeys.IsMarketplace(resolvedStore);
         var seller = await db.AdminUsers
             .AsNoTracking()
             .FirstOrDefaultAsync(
                 admin => admin.IsActive
                     && admin.Handle == cleanHandle
-                    && (admin.Role == UserRoles.Admin || admin.AllowedStore == resolvedStore),
+                    && (admin.Role == UserRoles.Admin
+                        || admin.AllowedStore == resolvedStore
+                        || (isMarketplace
+                            && (admin.AllowedStore == StoreKeys.Deve
+                                || admin.AllowedStore == StoreKeys.NovaModa
+                                || admin.AllowedStore == null))),
                 cancellationToken);
 
         if (seller is null)
@@ -117,11 +123,17 @@ public sealed class SellerService(
         CancellationToken cancellationToken)
     {
         var resolvedStore = StoreKeys.Resolve(store ?? StoreKeys.Deve);
+        var isMarketplace = StoreKeys.IsMarketplace(resolvedStore);
         var rows = await db.AdminUsers
             .AsNoTracking()
             .Where(admin => admin.IsActive
                 && admin.Handle != null
-                && (admin.Role == UserRoles.Admin || admin.AllowedStore == resolvedStore))
+                && (admin.Role == UserRoles.Admin
+                    || admin.AllowedStore == resolvedStore
+                    || (isMarketplace
+                        && (admin.AllowedStore == StoreKeys.Deve
+                            || admin.AllowedStore == StoreKeys.NovaModa
+                            || admin.AllowedStore == null))))
             .Select(admin => new
             {
                 Handle = admin.Handle!,
@@ -215,7 +227,11 @@ public sealed class SellerService(
             return ToAdminProfile(existing);
         }
 
-        // Las cuentas auto-registradas vía Google quedan estrictamente aisladas a Deve Tienda.
+        // Las cuentas auto-registradas vía Google operan únicamente en tiendas marketplace (deve / nova-moda).
+        var requestedStore = StoreKeys.Resolve(request?.Store ?? StoreKeys.Deve);
+        var allowedStore = StoreKeys.IsMarketplace(requestedStore)
+            ? requestedStore
+            : StoreKeys.Deve;
         var handle = await GenerateUniqueHandleAsync(requestedName ?? email, cancellationToken);
         var seller = new AdminUser
         {
@@ -226,7 +242,7 @@ public sealed class SellerService(
             Handle = handle,
             AvatarUrl = requestedAvatar,
             Role = UserRoles.Seller,
-            AllowedStore = StoreKeys.Deve,
+            AllowedStore = allowedStore,
             AffiliateOrderRouting = AffiliateOrderRoutings.Owner,
             IsActive = true,
             CreatedAt = DateTime.UtcNow

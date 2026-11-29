@@ -117,15 +117,26 @@ export function FilterControls({
       </Group>
 
       <Group title="Otros">
-        <label className="flex cursor-pointer items-center gap-2.5 text-sm">
-          <input
-            type="checkbox"
-            checked={filters.onlyOffers}
-            onChange={(e) => onChange({ onlyOffers: e.target.checked })}
-            className="h-4 w-4 rounded border-input accent-[#B08968]"
-          />
-          Solo ofertas
-        </label>
+        <div className="space-y-2.5">
+          <label className="flex cursor-pointer items-center gap-2.5 text-sm">
+            <input
+              type="checkbox"
+              checked={filters.onlyOffers}
+              onChange={(e) => onChange({ onlyOffers: e.target.checked })}
+              className="h-4 w-4 rounded border-input accent-[#B08968]"
+            />
+            Solo ofertas
+          </label>
+          <label className="flex cursor-pointer items-center gap-2.5 text-sm">
+            <input
+              type="checkbox"
+              checked={Boolean(filters.onlyAffiliates)}
+              onChange={(e) => onChange({ onlyAffiliates: e.target.checked })}
+              className="h-4 w-4 rounded border-input accent-[#4E5B48]"
+            />
+            Con comisión de afiliados
+          </label>
+        </div>
       </Group>
 
       <Group title="Ordenar por">

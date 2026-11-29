@@ -1,8 +1,8 @@
-/* ── Cliente del API de POWERGY ──────────────────────────────────
-   NOVA MODA comparte la base de datos con el catálogo de POWERGY y se
-   identifica con su propia tienda (por defecto "nova-moda"). El catálogo,
-   las categorías y las solicitudes viven en el API; lo único local es el
-   carrito y los favoritos del navegador. */
+/* ── Cliente del API de POWERGY para NOVA MODA ───────────────────
+   NOVA MODA comparte infraestructura con el API de POWERGY usando
+   store="nova-moda" (pedidos NM-XXXXXXXX). Soporta marketplace
+   multi-vendedor, afiliados por producto, renovación cada 24 horas y
+   seguimiento de pagos de comisiones. */
 
 /** Tienda con la que se consulta el API */
 export const NOVA_STORE =
@@ -11,7 +11,28 @@ export const NOVA_STORE =
 /** Base del API. En el navegador siempre se pasa por el proxy /api/powergy. */
 export const API_BASE = "/api/powergy";
 
+const DEFAULT_POWERGY_API = "https://powergy.somee.com";
+
+export function getPowergyApiServerBase(): string {
+  return (
+    process.env.POWERGY_API_URL?.trim() || DEFAULT_POWERGY_API
+  ).replace(/\/+$/, "");
+}
+
 /* ── Contratos del API (tal como los devuelve) ────────────────── */
+
+export type AffiliateCommissionType = "percent" | "fixed_usd";
+export type AffiliateOrderRouting = "owner" | "affiliate";
+export type CommissionPayoutStatus = "pending" | "paid" | "confirmed" | "disputed";
+
+export interface ApiProductOwner {
+  id: string;
+  handle: string | null;
+  displayName: string;
+  avatarUrl: string | null;
+  whatsAppPhone: string | null;
+  affiliateOrderRouting: AffiliateOrderRouting;
+}
 
 export interface ApiProduct {
   id: string;
@@ -41,6 +62,17 @@ export interface ApiProduct {
   store: string;
   createdAt: string;
   updatedAt: string;
+  bumped_at?: string;
+  next_renewable_at?: string;
+  can_renew?: boolean;
+  renew_count?: number;
+  allow_affiliates?: boolean;
+  affiliate_commission_type?: AffiliateCommissionType | null;
+  affiliate_commission_value?: number | null;
+  owner_admin_user_id?: string | null;
+  owner?: ApiProductOwner | null;
+  moderated_at?: string | null;
+  moderation_reason?: string | null;
 }
 
 export interface ApiCategory {
@@ -52,6 +84,33 @@ export interface ApiCategory {
   store: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ApiPublicSellerProfile {
+  id: string;
+  handle: string;
+  displayName: string;
+  avatarUrl: string | null;
+  bio: string | null;
+  whatsAppPhone: string | null;
+  affiliateOrderRouting: AffiliateOrderRouting;
+  activeProductCount: number;
+  affiliateEligibleCount: number;
+  affiliatedShowcaseCount: number;
+  joinedAt: string;
+}
+
+export interface ApiPublicSellerDirectoryItem {
+  handle: string;
+  displayName: string;
+  avatarUrl: string | null;
+  activeProductCount: number;
+  lastActivityAt: string | null;
+}
+
+export interface ApiPublicAffiliateShowcase {
+  affiliate: ApiPublicSellerProfile;
+  products: ApiProduct[];
 }
 
 export interface ApiPage<T> {
@@ -84,6 +143,13 @@ export interface ApiOrderLine {
   originalQuantity: number;
   unitPriceUsd: number | null;
   lineTotalUsd: number | null;
+  ownerAdminUserId?: string | null;
+  ownerDisplayName?: string | null;
+  affiliateUserId?: string | null;
+  affiliateHandle?: string | null;
+  affiliateCommissionType?: AffiliateCommissionType | null;
+  affiliateCommissionValue?: number | null;
+  affiliateCommissionUsd?: number | null;
 }
 
 export interface ApiOrder {
@@ -103,6 +169,21 @@ export interface ApiOrder {
   removedItems?: ApiOrderLine[];
   referralCode?: string | null;
   referredByAdminName?: string | null;
+  ownerAdminUserId?: string | null;
+  ownerDisplayName?: string | null;
+  affiliateHandle?: string | null;
+  whatsAppRouting?: string | null;
+  whatsAppRecipientPhone?: string | null;
+  whatsAppRecipientName?: string | null;
+  totalAffiliateCommissionUsd?: number | null;
+  buyerAdminUserId?: string | null;
+  buyerDisplayName?: string | null;
+  buyerWhatsAppPhone?: string | null;
+  commissionStatus?: CommissionPayoutStatus | null;
+  commissionPaidAt?: string | null;
+  commissionPaymentNote?: string | null;
+  commissionConfirmedAt?: string | null;
+  commissionDisputeNote?: string | null;
 }
 
 /* ── Mapeo al modelo de la tienda ─────────────────────────────── */
@@ -116,73 +197,32 @@ export function slugify(value: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
-/** Convierte una categoría del API en la categoría de la tienda */
-export function mapCategory(category: ApiCategory): CategoryView {
-  return {
-    id: category.slug,
-    apiId: category.id,
-    name: category.name,
-    slug: category.slug,
-    sortOrder: category.sortOrder,
-    isActive: category.isActive,
-  };
-}
-
-/** Producto del API con el modelo que usan las vistas */
-export function mapProduct(
-  product: ApiProduct,
-  categoriesById: Map<string, { slug: string; name: string }> = new Map()
-): ProductView {
-  const category = categoriesById.get(product.categoryId);
-  const categorySlug = category?.slug ?? slugify(product.category);
-  const categoryName = category?.name ?? product.category;
-  const image = product.primary_image?.trim() ?? "";
-  const effectivePrice = product.price_usd ?? 0;
-  const rawOriginal = product.original_price_usd ?? product.price_usd ?? 0;
-  const discountPercent =
-    product.oferta &&
-    effectivePrice > 0 &&
-    rawOriginal > effectivePrice &&
-    typeof product.discount_percent === "number" &&
-    product.discount_percent > 0
-      ? Math.round(product.discount_percent)
-      : null;
-  const originalPrice = discountPercent ? rawOriginal : effectivePrice;
-
-  return {
-    id: product.id,
-    slug: product.slug,
-    name: product.name,
-    price: effectivePrice,
-    originalPrice,
-    discountPercent,
-    category: categorySlug,
-    categoryName,
-    categoryId: product.categoryId,
-    brand: product.brand,
-    model: product.model,
-    subcategory: product.subcategory,
-    description: product.specifications,
-    image,
-    images: image ? [image] : [],
-    tags: [product.brand, product.model, product.subcategory]
-      .map((value) => value?.trim())
-      .filter((value): value is string => Boolean(value)),
-    badge: product.oferta
-      ? "oferta"
-      : product.top_ventas || product.top_rank !== null
-        ? "populares"
-        : undefined,
-    featured: product.top_ventas || product.top_rank !== null,
-    onSale: product.oferta,
-    isActive: product.isActive,
-    createdAt: product.createdAt,
-  };
+export function formatCommissionText(
+  type: AffiliateCommissionType | null | undefined,
+  value: number | null | undefined,
+  effectivePriceUsd?: number
+): string | null {
+  if (
+    !type ||
+    typeof value !== "number" ||
+    !Number.isFinite(value) ||
+    value <= 0
+  ) {
+    return null;
+  }
+  if (type === "percent") {
+    const cleanPct = Number.isInteger(value) ? `${value}%` : `${value.toFixed(1)}%`;
+    if (effectivePriceUsd && effectivePriceUsd > 0) {
+      const est = Math.round(effectivePriceUsd * value) / 100;
+      return `${cleanPct} (~$${est.toFixed(2)} USD)`;
+    }
+    return cleanPct;
+  }
+  return `$${value % 1 === 0 ? value.toFixed(0) : value.toFixed(2)} USD`;
 }
 
 /** Categoría tal como la consumen las vistas */
 export interface CategoryView {
-  /** slug: se usa en las rutas (#/categoria/mujer) */
   id: string;
   apiId: string;
   name: string;
@@ -216,8 +256,105 @@ export interface ProductView {
   badge?: "oferta" | "populares";
   featured?: boolean;
   onSale: boolean;
+  warranty: boolean;
+  transport: boolean;
+  invoice: boolean;
+  topRank: number | null;
   isActive: boolean;
   createdAt: string;
+  bumpedAt: string;
+  nextRenewableAt: string | null;
+  canRenew: boolean;
+  renewCount: number;
+  allowAffiliates: boolean;
+  affiliateCommissionType: AffiliateCommissionType | null;
+  affiliateCommissionValue: number | null;
+  ownerAdminUserId: string | null;
+  owner: ApiProductOwner | null;
+  moderatedAt: string | null;
+  moderationReason: string | null;
+}
+
+export type CategoryMap = Map<string, { slug: string; name: string }>;
+
+/** Convierte una categoría del API en la categoría de la tienda */
+export function mapCategory(category: ApiCategory): CategoryView {
+  return {
+    id: category.slug,
+    apiId: category.id,
+    name: category.name,
+    slug: category.slug,
+    sortOrder: category.sortOrder,
+    isActive: category.isActive,
+  };
+}
+
+/** Producto del API con el modelo que usan las vistas */
+export function mapProduct(
+  product: ApiProduct,
+  categoriesById: CategoryMap = new Map()
+): ProductView {
+  const category = categoriesById.get(product.categoryId);
+  const categorySlug = category?.slug ?? slugify(product.category);
+  const categoryName = category?.name ?? product.category;
+  const image = product.primary_image?.trim() ?? "";
+  const effectivePrice = product.price_usd ?? 0;
+  const rawOriginal = product.original_price_usd ?? product.price_usd ?? 0;
+  const discountPercent =
+    product.oferta &&
+    effectivePrice > 0 &&
+    rawOriginal > effectivePrice &&
+    typeof product.discount_percent === "number" &&
+    product.discount_percent > 0
+      ? Math.round(product.discount_percent)
+      : null;
+  const originalPrice = discountPercent ? rawOriginal : effectivePrice;
+  const isFeatured = Boolean(product.top_ventas || product.top_rank !== null);
+
+  return {
+    id: product.id,
+    slug: product.slug,
+    name: product.name,
+    price: effectivePrice,
+    originalPrice,
+    discountPercent,
+    category: categorySlug,
+    categoryName,
+    categoryId: product.categoryId,
+    brand: product.brand,
+    model: product.model,
+    subcategory: product.subcategory,
+    description: product.specifications,
+    image,
+    images: image ? [image] : [],
+    tags: [product.brand, product.model, product.subcategory]
+      .map((value) => value?.trim())
+      .filter((value): value is string => Boolean(value)),
+    badge: product.oferta ? "oferta" : isFeatured ? "populares" : undefined,
+    featured: isFeatured,
+    onSale: Boolean(product.oferta),
+    warranty: Boolean(product.garantia),
+    transport: Boolean(product.transporte),
+    invoice: Boolean(product.factura),
+    topRank: product.top_rank,
+    isActive: product.isActive,
+    createdAt: product.createdAt,
+    bumpedAt: product.bumped_at ?? product.createdAt,
+    nextRenewableAt: product.next_renewable_at ?? null,
+    canRenew: Boolean(product.can_renew),
+    renewCount: product.renew_count ?? 0,
+    allowAffiliates: Boolean(product.allow_affiliates),
+    affiliateCommissionType: product.allow_affiliates
+      ? (product.affiliate_commission_type ?? null)
+      : null,
+    affiliateCommissionValue: product.allow_affiliates
+      ? (product.affiliate_commission_value ?? null)
+      : null,
+    ownerAdminUserId: product.owner_admin_user_id ?? product.owner?.id ?? null,
+    owner: product.owner ?? null,
+    moderatedAt: product.moderated_at ?? null,
+    moderationReason: product.moderation_reason ?? null,
+  };
 }
 
 /* ── Llamadas al API (siempre por el proxy del propio sitio) ──── */
@@ -285,21 +422,23 @@ export async function apiSend<T>(
   return (await response.json()) as T;
 }
 
+export async function fetchStoreCategoriesRaw(
+  signal?: AbortSignal
+): Promise<ApiCategory[]> {
+  return apiGet<ApiCategory[]>(
+    `categories?store=${encodeURIComponent(NOVA_STORE)}`,
+    undefined,
+    signal
+  );
+}
+
 /** Categorías de la tienda (rápido, solo 1 petición) */
 export async function fetchStoreCategories(
   signal?: AbortSignal
 ): Promise<CategoryView[]> {
-  const categories = (
-    await apiGet<ApiCategory[]>(
-      "categories?store=" + encodeURIComponent(NOVA_STORE),
-      undefined,
-      signal
-    )
-  ).map(mapCategory);
-  return categories;
+  const categories = await fetchStoreCategoriesRaw(signal);
+  return categories.map(mapCategory);
 }
-
-export type CategoryMap = Map<string, { slug: string; name: string }>;
 
 export interface ProductQueryOptions {
   categories?: string[];
@@ -307,7 +446,9 @@ export interface ProductQueryOptions {
   maxPrice?: number;
   onSale?: boolean;
   featured?: boolean;
-  sort?: "destacados" | "precio-asc" | "precio-desc" | "nuevos";
+  allowAffiliates?: boolean;
+  ownerHandle?: string;
+  sort?: "recientes" | "destacados" | "precio-asc" | "precio-desc" | "nuevos";
   page?: number;
   pageSize?: number;
   cursor?: string | null;
@@ -332,12 +473,18 @@ function buildProductSearchParams(opts: ProductQueryOptions): URLSearchParams {
   }
   if (opts.onSale) params.set("onSale", "true");
   if (opts.featured !== undefined) params.set("featured", String(opts.featured));
+  if (opts.allowAffiliates !== undefined) {
+    params.set("allowAffiliates", String(opts.allowAffiliates));
+  }
+  if (opts.ownerHandle?.trim()) {
+    params.set("ownerHandle", opts.ownerHandle.trim());
+  }
   if (opts.sort) params.set("sort", opts.sort);
 
   return params;
 }
 
-/** Página tradicional de productos (p.ej. 20 por página cuando hay categoría) */
+/** Página tradicional de productos */
 export async function fetchProductsPage(
   opts: ProductQueryOptions,
   categoriesById: CategoryMap = new Map(),
@@ -359,7 +506,7 @@ export async function fetchProductsPage(
   };
 }
 
-/** Lote por cursor para scroll infinito (sin categoría marcada) */
+/** Lote por cursor para scroll infinito */
 export async function fetchProductsCursor(
   opts: ProductQueryOptions,
   categoriesById: CategoryMap = new Map(),
@@ -392,43 +539,83 @@ export async function fetchCatalogMeta(
   );
 }
 
-/** Producto individual por ID (con respaldo por slug si llega uno) */
-export async function fetchProductById(
-  id: string,
-  categoriesById: CategoryMap = new Map(),
+export async function fetchPublicSellerProfile(
+  handle: string,
   signal?: AbortSignal
-): Promise<ProductView | null> {
-  const clean = id.trim();
-  if (!clean) return null;
-
+): Promise<ApiPublicSellerProfile | null> {
   try {
-    const item = await apiGet<ApiProduct>(
-      `products/by-id/${encodeURIComponent(clean)}?store=${encodeURIComponent(NOVA_STORE)}`,
+    return await apiGet<ApiPublicSellerProfile>(
+      `sellers/public/${encodeURIComponent(handle.trim())}?store=${encodeURIComponent(NOVA_STORE)}`,
       undefined,
       signal
     );
-    return mapProduct(item, categoriesById);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+export async function fetchPublicAffiliateShowcase(
+  handle: string,
+  categoriesById: CategoryMap = new Map(),
+  signal?: AbortSignal
+): Promise<{
+  affiliate: ApiPublicSellerProfile;
+  products: ProductView[];
+} | null> {
+  try {
+    const raw = await apiGet<ApiPublicAffiliateShowcase>(
+      `affiliates/public/${encodeURIComponent(handle.trim())}?store=${encodeURIComponent(NOVA_STORE)}`,
+      undefined,
+      signal
+    );
+    return {
+      affiliate: raw.affiliate,
+      products: raw.products.map((item) => mapProduct(item, categoriesById)),
+    };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** Producto individual por slug o ID */
+export async function fetchProductById(
+  idOrSlug: string,
+  categoriesById: CategoryMap = new Map(),
+  signal?: AbortSignal
+): Promise<ProductView | null> {
+  const clean = idOrSlug.trim();
+  if (!clean) return null;
+
+  try {
+    const bySlug = await apiGet<ApiProduct>(
+      `products/${encodeURIComponent(clean)}?store=${encodeURIComponent(NOVA_STORE)}`,
+      undefined,
+      signal
+    );
+    return mapProduct(bySlug, categoriesById);
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) {
       try {
-        const bySlug = await apiGet<ApiProduct>(
-          `products/${encodeURIComponent(clean)}?store=${encodeURIComponent(NOVA_STORE)}`,
+        const byId = await apiGet<ApiProduct>(
+          `products/by-id/${encodeURIComponent(clean)}?store=${encodeURIComponent(NOVA_STORE)}`,
           undefined,
           signal
         );
-        return mapProduct(bySlug, categoriesById);
-      } catch (slugError) {
-        if (slugError instanceof ApiError && slugError.status === 404) {
+        return mapProduct(byId, categoriesById);
+      } catch (idError) {
+        if (idError instanceof ApiError && idError.status === 404) {
           return null;
         }
-        throw slugError;
+        throw idError;
       }
     }
     throw error;
   }
 }
 
-/** Lote puntual de productos por IDs (carrito y favoritos) */
+/** Lote puntual de productos por IDs (carrito, favoritos y selecciones) */
 export async function fetchProductsByIds(
   ids: string[],
   categoriesById: CategoryMap = new Map(),
@@ -437,7 +624,7 @@ export async function fetchProductsByIds(
   const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
   if (unique.length === 0) return [];
 
-  const results: ProductView[] = [];
+  const byId = new Map<string, ProductView>();
   for (let i = 0; i < unique.length; i += 50) {
     const chunk = unique.slice(i, i + 50);
     const params = new URLSearchParams({
@@ -449,9 +636,15 @@ export async function fetchProductsByIds(
       undefined,
       signal
     );
-    results.push(...items.map((item) => mapProduct(item, categoriesById)));
+    for (const item of items) {
+      if (item?.id) {
+        byId.set(item.id, mapProduct(item, categoriesById));
+      }
+    }
   }
-  return results;
+  return unique
+    .map((id) => byId.get(id))
+    .filter((item): item is ProductView => Boolean(item));
 }
 
 /** Productos de la tienda (hasta 5 páginas) */
@@ -485,4 +678,35 @@ export async function fetchCatalog(): Promise<{
   );
   const products = await fetchStoreProducts(categoriesById);
   return { products, categories };
+}
+
+/** Lectura server-side para SEO / Open Graph de /producto/[slug] */
+export async function fetchProductServerSide(
+  slugOrId: string
+): Promise<ProductView | null> {
+  const clean = slugOrId.trim();
+  if (!clean) return null;
+
+  const base = getPowergyApiServerBase();
+  const qs = `store=${encodeURIComponent(NOVA_STORE)}`;
+
+  for (const url of [
+    `${base}/api/products/${encodeURIComponent(clean)}?${qs}`,
+    `${base}/api/products/by-id/${encodeURIComponent(clean)}?${qs}`,
+  ]) {
+    try {
+      const res = await fetch(url, {
+        headers: { Accept: "application/json" },
+        next: { revalidate: 60 },
+        signal: AbortSignal.timeout(3000),
+      });
+      if (res.ok) {
+        const raw = (await res.json()) as ApiProduct;
+        return mapProduct(raw);
+      }
+    } catch {
+      /* Respaldo silencioso */
+    }
+  }
+  return null;
 }

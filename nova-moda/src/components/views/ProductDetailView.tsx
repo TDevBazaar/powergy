@@ -3,10 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
+  ChevronRight,
+  Copy,
+  Handshake,
   Heart,
+  Loader2,
+  MessageCircle,
   PackageOpen,
+  Share2,
   ShieldCheck,
   ShoppingBag,
+  Store,
   Truck,
 } from "lucide-react";
 import {
@@ -15,33 +22,79 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import { CompleteProfileModal } from "@/components/shop/CompleteProfileModal";
 import { ProductCard } from "@/components/shop/ProductCard";
 import { LazyImage } from "@/components/shop/LazyImage";
 import { QuantityStepper } from "@/components/shop/QuantityStepper";
 import { SectionTitle } from "@/components/shop/Bits";
 import { EmptyState } from "@/components/shop/EmptyState";
 import {
+  FacebookIcon,
+  ShareModal,
+  WhatsAppIcon,
+} from "@/components/shop/ShareModal";
+import {
+  fetchMyAffiliatedProductIds,
+  isProfileComplete,
+  registerCurrentSeller,
+  subscribeAffiliates,
+  type AdminSellerProfile,
+} from "@/lib/admin-api";
+import {
   useCatalogStore,
   useCategoryMap,
   useProductById,
 } from "@/lib/catalog";
-import { fetchProductsPage } from "@/lib/powergy-api";
+import {
+  fetchProductsPage,
+  formatCommissionText,
+} from "@/lib/powergy-api";
 import { categoryMedia } from "@/lib/category-media";
 import { formatPrice, formatPriceLabel } from "@/lib/format";
+import { buildAffiliateProductUrl } from "@/lib/referral";
 import { href, navigate } from "@/lib/router";
+import {
+  buildFacebookShareUrl,
+  buildProductShareMessage,
+  buildProductShareUrl,
+  buildSharePreviewImagePath,
+  buildWhatsAppShareUrl,
+} from "@/lib/share";
 import { useNova } from "@/lib/store";
+import { getSupabaseClient } from "@/lib/supabase";
 import type { Product } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { whatsappUrl } from "@/lib/whatsapp";
 import { toast } from "sonner";
 
-export function ProductDetailView({ productId }: { productId: string }) {
-  const { product, loading: productLoading } = useProductById(productId);
+export function ProductDetailView({
+  productId,
+  initialProduct = null,
+}: {
+  productId: string;
+  initialProduct?: Product | null;
+}) {
+  const { product: storeProduct, loading: productLoading } =
+    useProductById(productId);
+  const product =
+    storeProduct ??
+    (initialProduct &&
+    (initialProduct.id === productId || initialProduct.slug === productId)
+      ? initialProduct
+      : undefined);
+
   const categoryMap = useCategoryMap();
   const categoryMapRef = useRef(categoryMap);
 
   useEffect(() => {
     categoryMapRef.current = categoryMap;
   }, [categoryMap]);
+
+  useEffect(() => {
+    if (initialProduct) {
+      useCatalogStore.getState().registerProducts([initialProduct]);
+    }
+  }, [initialProduct]);
 
   const [qtyState, setQtyState] = useState({ forId: productId, value: 1 });
   const [imgState, setImgState] = useState({ forId: productId, index: 0 });
@@ -58,10 +111,63 @@ export function ProductDetailView({ productId }: { productId: string }) {
     s.favorites.includes(product?.id ?? productId)
   );
 
+  // Sesión opcional para afiliarse desde la ficha del producto
+  const [authToken, setAuthToken] = useState("");
+  const [viewerProfile, setViewerProfile] = useState<AdminSellerProfile | null>(
+    null
+  );
+  const [affiliatedIds, setAffiliatedIds] = useState<string[]>([]);
+  const [affiliating, setAffiliating] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+
   const [relatedState, setRelatedState] = useState<{
     forId: string;
     items: Product[];
   }>({ forId: "", items: [] });
+
+  useEffect(() => {
+    let active = true;
+    let client;
+    try {
+      client = getSupabaseClient();
+    } catch {
+      return;
+    }
+
+    client.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!active || !data.session?.access_token) return;
+        const tok = data.session.access_token;
+        setAuthToken(tok);
+        const meta = data.session.user.user_metadata ?? {};
+        const displayName =
+          (typeof meta.full_name === "string" && meta.full_name) ||
+          (typeof meta.name === "string" && meta.name) ||
+          null;
+        const avatarUrl =
+          (typeof meta.avatar_url === "string" && meta.avatar_url) ||
+          (typeof meta.picture === "string" && meta.picture) ||
+          null;
+
+        Promise.all([
+          registerCurrentSeller(tok, { displayName, avatarUrl }),
+          fetchMyAffiliatedProductIds(tok),
+        ])
+          .then(([profile, ids]) => {
+            if (!active) return;
+            setViewerProfile(profile);
+            setAffiliatedIds(ids);
+          })
+          .catch(() => {});
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!product) return;
@@ -72,7 +178,7 @@ export function ProductDetailView({ productId }: { productId: string }) {
         categories: [product.category],
         page: 1,
         pageSize: 5,
-        sort: "destacados",
+        sort: "recientes",
       },
       categoryMapRef.current,
       controller.signal
@@ -100,7 +206,7 @@ export function ProductDetailView({ productId }: { productId: string }) {
   if (productLoading && !product) {
     return (
       <div className="mx-auto max-w-6xl px-4 pb-16 pt-6 sm:px-6 animate-pulse">
-        <div className="h-10 w-24 rounded-full bg-secondary mb-6" />
+        <div className="mb-6 h-10 w-24 rounded-full bg-secondary" />
         <div className="grid gap-10 lg:grid-cols-2">
           <div className="aspect-[4/5] w-full rounded-[2rem] bg-secondary shadow-card" />
           <div className="space-y-4 pt-2">
@@ -137,7 +243,46 @@ export function ProductDetailView({ productId }: { productId: string }) {
     product.originalPrice > product.price;
   const media = categoryMedia(product.category);
 
+  const isOwner = Boolean(
+    viewerProfile &&
+      product.ownerAdminUserId &&
+      viewerProfile.id === product.ownerAdminUserId
+  );
+  const isAffiliated = affiliatedIds.includes(product.id);
+  const commissionLabel = product.allowAffiliates
+    ? formatCommissionText(
+        product.affiliateCommissionType,
+        product.affiliateCommissionValue,
+        product.price > 0 ? product.price : undefined
+      )
+    : null;
+
+  const shareAffiliateHandle =
+    isAffiliated && viewerProfile?.handle ? viewerProfile.handle : null;
+  const productShareUrl = buildProductShareUrl(product.slug || product.id, {
+    affiliateHandle: shareAffiliateHandle,
+  });
+  const productShareMessage = buildProductShareMessage(
+    {
+      name: product.name,
+      price: product.price,
+      originalPrice: product.originalPrice,
+      discountPercent: product.discountPercent,
+      categoryName: product.categoryName,
+    },
+    productShareUrl
+  );
+  const productShareQuote = `${product.name} (${formatPriceLabel(product.price)}) en NOVA MODA`;
+
+  const directWhatsAppUrl = whatsappUrl(
+    `Hola${product.owner?.displayName ? ` ${product.owner.displayName}` : " NOVA MODA"}, me interesa: ${product.name} (${formatPriceLabel(
+      product.price
+    )}). ¿Tienes disponibilidad?`,
+    product.owner?.whatsAppPhone ?? null
+  );
+
   const handleAdd = () => {
+    useCatalogStore.getState().registerProducts([product]);
     addToCart({ productId: product.id, qty });
     toast.success("Añadido al carrito", {
       description: sinPrecio
@@ -148,6 +293,102 @@ export function ProductDetailView({ productId }: { productId: string }) {
         onClick: () => navigate("/carrito"),
       },
     });
+  };
+
+  const handleAffiliateAction = async () => {
+    if (affiliating) return;
+    if (!authToken) {
+      try {
+        const client = getSupabaseClient();
+        const origin = window.location.origin;
+        const nextPath = `/producto/${encodeURIComponent(product.slug || product.id)}`;
+        const { error } = await client.auth.signInWithOAuth({
+          provider: "google",
+          options: {
+            redirectTo: `${origin}/auth/callback?next=${encodeURIComponent(nextPath)}`,
+          },
+        });
+        if (error) toast.error(error.message);
+      } catch (err) {
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : "Inicia sesión en tu cuenta para afiliarte."
+        );
+      }
+      return;
+    }
+
+    if (!isAffiliated && !isProfileComplete(viewerProfile)) {
+      setProfileModalOpen(true);
+      return;
+    }
+
+    if (isAffiliated && viewerProfile?.handle) {
+      const shareUrl = buildAffiliateProductUrl(
+        viewerProfile.handle,
+        product.slug || product.id
+      );
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        toast.success("Enlace de afiliado copiado", { description: shareUrl });
+      } catch {
+        toast.info("Tu enlace de afiliado:", { description: shareUrl });
+      }
+      return;
+    }
+
+    setAffiliating(true);
+    try {
+      const res = await subscribeAffiliates(authToken, {
+        productIds: [product.id],
+      });
+      if (res.subscribedCount > 0 || res.alreadySubscribedCount > 0) {
+        setAffiliatedIds((prev) =>
+          prev.includes(product.id) ? prev : [...prev, product.id]
+        );
+        if (viewerProfile?.handle) {
+          const shareUrl = buildAffiliateProductUrl(
+            viewerProfile.handle,
+            product.slug || product.id
+          );
+          try {
+            await navigator.clipboard.writeText(shareUrl);
+            toast.success("¡Te afiliaste! Enlace copiado al portapapeles", {
+              description: shareUrl,
+            });
+          } catch {
+            toast.success("¡Te afiliaste a este producto!");
+          }
+        } else {
+          toast.success("¡Te afiliaste a este producto!");
+        }
+      } else {
+        toast.info("Este producto no está disponible para afiliación.");
+      }
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "No pudimos completar tu afiliación."
+      );
+    } finally {
+      setAffiliating(false);
+    }
+  };
+
+  const copyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(productShareUrl);
+      toast.success(
+        shareAffiliateHandle
+          ? "Enlace de afiliado copiado"
+          : "Enlace del producto copiado",
+        { description: productShareUrl }
+      );
+    } catch {
+      toast.info("Enlace del producto:", { description: productShareUrl });
+    }
   };
 
   return (
@@ -162,10 +403,18 @@ export function ProductDetailView({ productId }: { productId: string }) {
           <ArrowLeft className="h-4 w-4" />
           Volver
         </button>
-        <nav aria-label="Ruta" className="hidden text-xs text-muted-foreground sm:block">
-          <a href={href("/")} className="hover:text-foreground">Inicio</a>
+        <nav
+          aria-label="Ruta"
+          className="hidden text-xs text-muted-foreground sm:block"
+        >
+          <a href={href("/")} className="hover:text-foreground">
+            Inicio
+          </a>
           <span className="mx-1.5">/</span>
-          <a href={href(`/categoria/${product.category}`)} className="hover:text-foreground">
+          <a
+            href={href(`/categoria/${product.category}`)}
+            className="hover:text-foreground"
+          >
             {product.categoryName}
           </a>
           <span className="mx-1.5">/</span>
@@ -176,7 +425,7 @@ export function ProductDetailView({ productId }: { productId: string }) {
       <div className="grid gap-10 lg:grid-cols-2">
         {/* ── Galería ───────────────────────────────────────── */}
         <div>
-          <div className="relative overflow-hidden rounded-[2rem] bg-secondary aspect-[4/5] shadow-card">
+          <div className="relative aspect-[4/5] overflow-hidden rounded-[2rem] bg-secondary shadow-card">
             {product.images.length > 0 ? (
               <LazyImage
                 key={imgIndex}
@@ -219,7 +468,7 @@ export function ProductDetailView({ productId }: { productId: string }) {
 
         {/* ── Información ───────────────────────────────────── */}
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-secondary px-3 py-1 text-[11px] font-semibold tracking-wide">
               {product.categoryName}
               {media.tagline && ` · ${media.tagline}`}
@@ -254,6 +503,42 @@ export function ProductDetailView({ productId }: { productId: string }) {
             )}
           </div>
 
+          {/* Tarjeta del vendedor */}
+          {product.owner?.handle && (
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3 shadow-card">
+              <div className="flex min-w-0 items-center gap-2.5">
+                {product.owner.avatarUrl ? (
+                  <img
+                    src={product.owner.avatarUrl}
+                    alt={product.owner.displayName}
+                    className="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-border"
+                  />
+                ) : (
+                  <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary text-camel-deep">
+                    <Store className="h-4 w-4" />
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-bold text-foreground">
+                    {product.owner.displayName}
+                  </p>
+                  <p className="truncate font-mono text-[11px] text-muted-foreground">
+                    @{product.owner.handle}
+                  </p>
+                </div>
+              </div>
+              <a
+                href={href(
+                  `/vendedor/${encodeURIComponent(product.owner.handle)}`
+                )}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-input bg-background px-3 py-1.5 text-xs font-semibold text-foreground transition hover:border-camel hover:bg-secondary"
+              >
+                Ver sus productos
+                <ChevronRight className="h-3.5 w-3.5" />
+              </a>
+            </div>
+          )}
+
           <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
             <span
               className={cn(
@@ -281,17 +566,62 @@ export function ProductDetailView({ productId }: { productId: string }) {
             </p>
           )}
 
-          <p className="mt-5 text-[14.5px] leading-relaxed text-foreground/80">
+          {/* Bloque de afiliación por producto */}
+          {product.allowAffiliates && commissionLabel && !isOwner && (
+            <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-950">
+                  <Handshake className="h-4 w-4 text-emerald-700" />
+                  Gana {commissionLabel} promocionando este producto
+                </p>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-emerald-900/80">
+                  Afíliate gratis y comparte tu enlace personal para recibir
+                  comisión por cada venta confirmada.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleAffiliateAction()}
+                disabled={affiliating}
+                className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold transition disabled:opacity-50 ${
+                  isAffiliated
+                    ? "bg-emerald-700 text-white hover:bg-emerald-800"
+                    : "bg-primary text-primary-foreground hover:bg-foreground/90"
+                }`}
+              >
+                {affiliating ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : isAffiliated ? (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    Ya afiliado · Copiar enlace
+                  </>
+                ) : authToken ? (
+                  <>
+                    <Handshake className="h-3.5 w-3.5" />
+                    Afiliarme
+                  </>
+                ) : (
+                  <>
+                    <Handshake className="h-3.5 w-3.5" />
+                    Afiliarme con Google
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+
+          <p className="mt-5 whitespace-pre-line text-[14.5px] leading-relaxed text-foreground/80">
             {product.description}
           </p>
 
           {/* Cantidad + acciones */}
-          <div className="mt-8 flex flex-wrap items-center gap-3">
+          <div className="mt-7 flex flex-wrap items-center gap-3">
             <QuantityStepper value={qty} onChange={setQty} max={99} />
             <button
               type="button"
               onClick={handleAdd}
-              className="flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-primary-foreground shadow-card transition hover:bg-foreground/90 min-w-52"
+              className="flex h-12 min-w-52 flex-1 items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-primary-foreground shadow-card transition hover:bg-foreground/90"
             >
               <ShoppingBag className="h-4.5 w-4.5" />
               Añadir al carrito
@@ -316,12 +646,86 @@ export function ProductDetailView({ productId }: { productId: string }) {
             </button>
           </div>
 
+          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <a
+              href={href("/carrito")}
+              className="inline-flex h-10 items-center justify-center rounded-full border border-input bg-card px-4 text-xs font-semibold text-foreground transition hover:border-camel hover:bg-secondary"
+            >
+              Ver carrito y finalizar pedido
+            </a>
+            <a
+              href={directWhatsAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-50 px-4 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100"
+            >
+              <MessageCircle className="h-4 w-4" />
+              Consultar al vendedor
+            </a>
+          </div>
+
+          {/* Compartir producto por WhatsApp, Facebook o enlace */}
+          <div className="mt-4 rounded-2xl border border-border bg-card p-3.5 shadow-card">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="inline-flex items-center gap-1.5 text-xs font-bold text-foreground">
+                <Share2 className="h-3.5 w-3.5 text-camel-deep" />
+                Compartir este producto
+              </p>
+              {shareAffiliateHandle && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800">
+                  <Handshake className="h-3 w-3" />
+                  Con tu enlace de afiliado
+                </span>
+              )}
+            </div>
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <a
+                href={buildWhatsAppShareUrl(productShareMessage)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#25D366] px-3.5 text-xs font-bold text-white shadow-card transition hover:bg-[#1FB858]"
+              >
+                <WhatsAppIcon className="h-3.5 w-3.5" />
+                WhatsApp
+              </a>
+              <a
+                href={buildFacebookShareUrl(productShareUrl, productShareQuote)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#1877F2] px-3.5 text-xs font-bold text-white shadow-card transition hover:bg-[#1465CE]"
+              >
+                <FacebookIcon className="h-3.5 w-3.5" />
+                Facebook
+              </a>
+              <button
+                type="button"
+                onClick={() => void copyShareLink()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-input bg-background px-3.5 text-xs font-semibold text-foreground transition hover:border-camel hover:bg-secondary"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Copiar enlace
+              </button>
+              <button
+                type="button"
+                onClick={() => setShareOpen(true)}
+                className="inline-flex h-9 items-center gap-1 rounded-full border border-input bg-background px-3 text-xs font-semibold text-muted-foreground transition hover:bg-secondary hover:text-foreground"
+              >
+                Más opciones
+              </button>
+            </div>
+          </div>
+
           {/* Información adicional */}
-          <Accordion type="single" collapsible className="mt-8 rounded-[1.4rem] bg-card px-5 shadow-card">
+          <Accordion
+            type="single"
+            collapsible
+            className="mt-7 rounded-[1.4rem] bg-card px-5 shadow-card"
+          >
             <AccordionItem value="detalles" className="border-border/70">
               <AccordionTrigger className="text-sm font-semibold">
                 <span className="flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-camel-deep" /> Detalles del producto
+                  <ShieldCheck className="h-4 w-4 text-camel-deep" /> Detalles
+                  del producto
                 </span>
               </AccordionTrigger>
               <AccordionContent className="text-[13px] leading-relaxed text-muted-foreground">
@@ -332,7 +736,9 @@ export function ProductDetailView({ productId }: { productId: string }) {
                   </div>
                   {product.subcategory && (
                     <div className="flex gap-2">
-                      <dt className="min-w-28 text-foreground/70">Subcategoría</dt>
+                      <dt className="min-w-28 text-foreground/70">
+                        Subcategoría
+                      </dt>
                       <dd className="capitalize">{product.subcategory}</dd>
                     </div>
                   )}
@@ -358,7 +764,8 @@ export function ProductDetailView({ productId }: { productId: string }) {
             <AccordionItem value="envio" className="border-border/70">
               <AccordionTrigger className="text-sm font-semibold">
                 <span className="flex items-center gap-2">
-                  <Truck className="h-4 w-4 text-camel-deep" /> Envíos y devoluciones
+                  <Truck className="h-4 w-4 text-camel-deep" /> Envíos y
+                  devoluciones
                 </span>
               </AccordionTrigger>
               <AccordionContent className="text-[13px] leading-relaxed text-muted-foreground">
@@ -382,6 +789,36 @@ export function ProductDetailView({ productId }: { productId: string }) {
           </div>
         </section>
       )}
+
+      <CompleteProfileModal
+        key={viewerProfile?.id ?? "nova-product-aff-onboarding"}
+        open={
+          profileModalOpen &&
+          Boolean(authToken && viewerProfile && !isProfileComplete(viewerProfile))
+        }
+        token={authToken}
+        profile={viewerProfile}
+        contextLabel="afiliarte a productos en NOVA MODA"
+        onCompleted={(updated) => {
+          setViewerProfile(updated);
+          setProfileModalOpen(false);
+        }}
+      />
+
+      <ShareModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        title={product.name}
+        subtitle={`${formatPriceLabel(product.price)} · ${product.categoryName}`}
+        url={productShareUrl}
+        message={productShareMessage}
+        quote={productShareQuote}
+        image={product.image}
+        previewImagePath={buildSharePreviewImagePath({
+          product: product.slug || product.id,
+        })}
+        isAffiliateLink={Boolean(shareAffiliateHandle)}
+      />
     </div>
   );
 }

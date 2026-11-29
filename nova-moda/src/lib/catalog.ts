@@ -75,6 +75,7 @@ export function hasUnpricedLines(lines: CartLine[]): boolean {
 /* ── Filtros ──────────────────────────────────────────────────── */
 
 export const SORT_OPTIONS: { id: SortId; label: string }[] = [
+  { id: "recientes", label: "Más recientes" },
   { id: "destacados", label: "Destacados" },
   { id: "precio-asc", label: "Precio: menor a mayor" },
   { id: "precio-desc", label: "Precio: mayor a menor" },
@@ -85,8 +86,9 @@ export const DEFAULT_FILTERS: FilterState = {
   q: "",
   cats: [],
   maxPrice: 0,
-  sort: "destacados",
+  sort: "recientes",
   onlyOffers: false,
+  onlyAffiliates: false,
 };
 
 /** Precio máximo redondeado para el deslizador */
@@ -110,6 +112,7 @@ export function activeFilterCount(f: FilterState): number {
   return (
     f.cats.length +
     (f.maxPrice > 0 ? 1 : 0) +
-    (f.onlyOffers ? 1 : 0)
+    (f.onlyOffers ? 1 : 0) +
+    (f.onlyAffiliates ? 1 : 0)
   );
 }

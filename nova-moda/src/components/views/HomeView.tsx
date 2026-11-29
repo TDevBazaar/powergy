@@ -72,7 +72,7 @@ export function HomeView() {
             {promo && (
               <button
                 type="button"
-                onClick={() => navigate(`/producto/${promo.id}`)}
+                onClick={() => navigate(`/producto/${encodeURIComponent(promo.slug || promo.id)}`)}
                 className="absolute -bottom-4 left-2 flex items-center gap-3 rounded-3xl bg-card p-3 pr-5 text-left shadow-soft transition hover:scale-[1.02] sm:left-6"
               >
                 <LazyImage

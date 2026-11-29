@@ -336,11 +336,11 @@ export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
           </a>
           <a
             href={href("/admin")}
-            title="Panel de administración"
+            title="Mi cuenta: compras, publicar productos y afiliaciones"
             className="ml-1 hidden h-9 items-center gap-1.5 rounded-full border border-input bg-card px-3 text-[12px] font-medium text-muted-foreground transition hover:border-camel hover:text-foreground lg:flex"
           >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Admin
+            <ShieldCheck className="h-3.5 w-3.5 text-camel-deep" />
+            Mi cuenta
           </a>
         </div>
       </div>

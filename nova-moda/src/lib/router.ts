@@ -138,14 +138,18 @@ if (typeof window !== "undefined") {
     const rawHref = anchor.getAttribute("href");
     if (!rawHref) return;
 
-    // Solo enlaces internos relativos o del mismo origen
+    // Solo enlaces internos relativos o del mismo origen (excluye rutas SSR/API dedicadas)
+    const isSpaPath = (p: string) =>
+      !p.startsWith("/api/") && !p.startsWith("/p/") && !p.startsWith("/auth/");
+
     if (rawHref.startsWith("/") && !rawHref.startsWith("//")) {
+      if (!isSpaPath(rawHref)) return;
       event.preventDefault();
       navigate(rawHref);
     } else {
       try {
         const url = new URL(anchor.href, window.location.origin);
-        if (url.origin === window.location.origin) {
+        if (url.origin === window.location.origin && isSpaPath(url.pathname)) {
           event.preventDefault();
           navigate(`${url.pathname}${url.search}${url.hash}`);
         }

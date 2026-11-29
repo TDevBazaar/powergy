@@ -4,24 +4,61 @@ import { NOVA_STORE } from "@/lib/powergy-api";
 /* ── Proxy hacia el API de POWERGY ──────────────────────────────
    Todas las llamadas de la tienda salen por aquí: así el navegador no
    necesita CORS, el API recibe siempre la tienda "nova-moda" y el token
-   de Supabase del panel admin se reenvía tal cual. */
+   de Supabase se reenvía tal cual. */
 
 const API_BASE = (
   process.env.POWERGY_API_URL?.trim() || "https://powergy.somee.com"
 ).replace(/\/+$/, "");
 
-/** Rutas cuyo cuerpo admite la propiedad `store`. */
+/** Rutas cuyo cuerpo JSON admite la propiedad `store`. */
 function acceptsStoreInBody(path: string[], method: string): boolean {
-  const [root] = path;
+  const [root, second, third, fourth] = path;
   if (root === "orders") return path.length === 1 && method === "POST";
   if (root === "products" || root === "categories") {
-    return (path.length === 1 && method === "POST") ||
-      (path.length === 2 && method === "PUT");
+    return (
+      (path.length === 1 && method === "POST") ||
+      (path.length === 2 && method === "PUT") ||
+      (root === "products" && second === "renew" && method === "POST")
+    );
+  }
+  if (root === "affiliates" && second === "subscribe" && method === "POST") {
+    return true;
+  }
+  if (
+    root === "sellers" &&
+    second === "me" &&
+    third === "register" &&
+    method === "POST"
+  ) {
+    return true;
+  }
+  if (
+    root === "admin" &&
+    second === "moderation" &&
+    third === "products" &&
+    fourth &&
+    path[4] === "hide" &&
+    method === "POST"
+  ) {
+    return true;
+  }
+  if (
+    root === "admin" &&
+    second === "moderation" &&
+    third === "sellers" &&
+    fourth &&
+    path[4] === "action" &&
+    method === "POST"
+  ) {
+    return true;
   }
   return false;
 }
 
-async function forward(request: NextRequest, params: Promise<{ path: string[] }>) {
+async function forward(
+  request: NextRequest,
+  params: Promise<{ path: string[] }>
+) {
   const { path } = await params;
   const upstream = new URL(`${API_BASE}/api/${path.join("/")}`);
   upstream.search = request.nextUrl.search;

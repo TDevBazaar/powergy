@@ -7,6 +7,10 @@ import { Footer } from "@/components/layout/Footer";
 import { HomeView } from "@/components/views/HomeView";
 import { CategoryView } from "@/components/views/CategoryView";
 import { ProductDetailView } from "@/components/views/ProductDetailView";
+import {
+  SellerProfileView,
+  type SellerProfileInitialData,
+} from "@/components/views/SellerProfileView";
 import { SearchView } from "@/components/views/SearchView";
 import { FavoritesView } from "@/components/views/FavoritesView";
 import { CartView } from "@/components/views/CartView";
@@ -16,7 +20,15 @@ import { AdminView } from "@/components/views/AdminView";
 import { EmptyState } from "@/components/shop/EmptyState";
 import { captureReferralFromUrl } from "@/lib/referral";
 import { useRoute } from "@/lib/router";
+import type { Product } from "@/lib/types";
 import { Compass } from "lucide-react";
+
+export type InitialSellerBundle = SellerProfileInitialData;
+
+interface StoreAppProps {
+  initialProduct?: Product | null;
+  initialSellerBundle?: InitialSellerBundle | null;
+}
 
 function NotFoundView() {
   return (
@@ -32,7 +44,10 @@ function NotFoundView() {
   );
 }
 
-function CurrentView() {
+function CurrentView({
+  initialProduct,
+  initialSellerBundle,
+}: StoreAppProps) {
   const route = useRoute();
   const [root, second] = route.segments;
 
@@ -52,7 +67,24 @@ function CurrentView() {
       return id ? <CategoryView key={id} categoryId={id} /> : <NotFoundView />;
     }
     case "producto":
-      return second ? <ProductDetailView productId={second} /> : <NotFoundView />;
+      return second ? (
+        <ProductDetailView
+          productId={decodeURIComponent(second)}
+          initialProduct={initialProduct ?? null}
+        />
+      ) : (
+        <NotFoundView />
+      );
+    case "vendedor":
+      return second ? (
+        <SellerProfileView
+          key={decodeURIComponent(second)}
+          handle={decodeURIComponent(second)}
+          initialData={initialSellerBundle ?? null}
+        />
+      ) : (
+        <NotFoundView />
+      );
     case "favoritos":
       return <FavoritesView />;
     case "carrito":
@@ -72,24 +104,24 @@ const emptySubscribe = () => () => {};
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
 
-export function StoreApp() {
+export function StoreApp({
+  initialProduct = null,
+  initialSellerBundle = null,
+}: StoreAppProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const route = useRoute();
-  // true solo en cliente: evita desajustes de hidratación con el estado
-  // persistido (carrito, favoritos) de Zustand.
   const mounted = useSyncExternalStore(
     emptySubscribe,
     getClientSnapshot,
     getServerSnapshot
   );
 
-  // Recuerda el enlace del vendedor (?v=codigo) durante varios días al entrar
+  // Recuerda el enlace de afiliado (?aff=handle) o legacy (?v=codigo) durante 7 días
   useEffect(() => {
     if (!mounted) return;
     captureReferralFromUrl();
   }, [mounted, route.raw]);
 
-  // Evita desajustes de hidratación con el estado persistido (carrito, favoritos)
   if (!mounted) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background">
@@ -110,7 +142,10 @@ export function StoreApp() {
       <Header onOpenMenu={() => setMenuOpen(true)} />
       <MobileMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
       <main className="flex-1">
-        <CurrentView />
+        <CurrentView
+          initialProduct={initialProduct}
+          initialSellerBundle={initialSellerBundle}
+        />
       </main>
       <Footer />
     </div>

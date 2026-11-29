@@ -21,13 +21,13 @@ public sealed class CustomerOrdersController(ICustomerOrderService orders) : Con
         CancellationToken cancellationToken)
     {
         var store = StoreKeys.Resolve(request.Store);
-        if (store == StoreKeys.Deve && User.Identity?.IsAuthenticated != true)
+        if (StoreKeys.IsMarketplace(store) && User.Identity?.IsAuthenticated != true)
         {
             return Unauthorized(new ProblemDetails
             {
                 Status = StatusCodes.Status401Unauthorized,
                 Title = "Unauthorized",
-                Detail = "Inicia sesión con tu cuenta de Google para confirmar tu compra en Deve Tienda."
+                Detail = "Inicia sesión con tu cuenta de Google para confirmar tu compra en la tienda."
             });
         }
 

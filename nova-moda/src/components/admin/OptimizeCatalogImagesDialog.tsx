@@ -63,6 +63,7 @@ interface OptimizeCatalogImagesDialogProps {
   onOpenChange: (open: boolean) => void;
   token: string;
   supabase: SupabaseClient | null;
+  storageFolder?: string;
   onCompleted: (updatedImages: Record<string, string>) => void;
 }
 
@@ -105,6 +106,7 @@ export function OptimizeCatalogImagesDialog({
   onOpenChange,
   token,
   supabase,
+  storageFolder = NOVA_STORE,
   onCompleted,
 }: OptimizeCatalogImagesDialogProps) {
   const [scanning, setScanning] = useState(false);
@@ -292,7 +294,7 @@ export function OptimizeCatalogImagesDialog({
             const uploaded = await uploadOptimizedImageToStorage(
               supabase,
               STORAGE_BUCKET,
-              NOVA_STORE,
+              storageFolder,
               result
             );
             cached = {

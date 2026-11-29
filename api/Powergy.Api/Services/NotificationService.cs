@@ -36,6 +36,7 @@ public interface INotificationService
 
     Task<int> GetUnreadCountAsync(
         Guid recipientAdminUserId,
+        string? store,
         CancellationToken cancellationToken);
 
     Task MarkReadAsync(
@@ -45,6 +46,7 @@ public interface INotificationService
 
     Task MarkAllReadAsync(
         Guid recipientAdminUserId,
+        string? store,
         CancellationToken cancellationToken);
 }
 
@@ -166,6 +168,12 @@ public sealed class NotificationService(
             .AsNoTracking()
             .Where(item => item.RecipientAdminUserId == recipientAdminUserId);
 
+        if (!string.IsNullOrWhiteSpace(request.Store))
+        {
+            var resolvedStore = StoreKeys.Resolve(request.Store);
+            baseQuery = baseQuery.Where(item => item.Store == resolvedStore);
+        }
+
         var unreadCount = await baseQuery.CountAsync(item => !item.IsRead, cancellationToken);
         var filtered = request.UnreadOnly ? baseQuery.Where(item => !item.IsRead) : baseQuery;
 
@@ -188,12 +196,21 @@ public sealed class NotificationService(
 
     public Task<int> GetUnreadCountAsync(
         Guid recipientAdminUserId,
-        CancellationToken cancellationToken) =>
-        db.UserNotifications
+        string? store,
+        CancellationToken cancellationToken)
+    {
+        var query = db.UserNotifications
             .AsNoTracking()
-            .CountAsync(
-                item => item.RecipientAdminUserId == recipientAdminUserId && !item.IsRead,
-                cancellationToken);
+            .Where(item => item.RecipientAdminUserId == recipientAdminUserId && !item.IsRead);
+
+        if (!string.IsNullOrWhiteSpace(store))
+        {
+            var resolvedStore = StoreKeys.Resolve(store);
+            query = query.Where(item => item.Store == resolvedStore);
+        }
+
+        return query.CountAsync(cancellationToken);
+    }
 
     public async Task MarkReadAsync(
         Guid recipientAdminUserId,
@@ -217,12 +234,20 @@ public sealed class NotificationService(
 
     public async Task MarkAllReadAsync(
         Guid recipientAdminUserId,
+        string? store,
         CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
-        var unread = await db.UserNotifications
-            .Where(item => item.RecipientAdminUserId == recipientAdminUserId && !item.IsRead)
-            .ToListAsync(cancellationToken);
+        var query = db.UserNotifications
+            .Where(item => item.RecipientAdminUserId == recipientAdminUserId && !item.IsRead);
+
+        if (!string.IsNullOrWhiteSpace(store))
+        {
+            var resolvedStore = StoreKeys.Resolve(store);
+            query = query.Where(item => item.Store == resolvedStore);
+        }
+
+        var unread = await query.ToListAsync(cancellationToken);
 
         if (unread.Count == 0)
         {

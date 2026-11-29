@@ -28,10 +28,11 @@ public sealed class NotificationsController(
     [HttpGet("unread-count")]
     [ProducesResponseType(typeof(UnreadNotificationCountResponse), StatusCodes.Status200OK)]
     public async Task<ActionResult<UnreadNotificationCountResponse>> GetUnreadCount(
+        [FromQuery] string? store,
         CancellationToken cancellationToken)
     {
         var actor = await actors.GetRequiredActorAsync(cancellationToken);
-        var count = await notifications.GetUnreadCountAsync(actor.Id, cancellationToken);
+        var count = await notifications.GetUnreadCountAsync(actor.Id, store, cancellationToken);
         return Ok(new UnreadNotificationCountResponse(count));
     }
 
@@ -48,10 +49,12 @@ public sealed class NotificationsController(
 
     [HttpPost("read-all")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    public async Task<IActionResult> MarkAllRead(CancellationToken cancellationToken)
+    public async Task<IActionResult> MarkAllRead(
+        [FromQuery] string? store,
+        CancellationToken cancellationToken)
     {
         var actor = await actors.GetRequiredActorAsync(cancellationToken);
-        await notifications.MarkAllReadAsync(actor.Id, cancellationToken);
+        await notifications.MarkAllReadAsync(actor.Id, store, cancellationToken);
         return NoContent();
     }
 }

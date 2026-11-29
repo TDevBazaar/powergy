@@ -5,6 +5,9 @@ namespace Powergy.Api.Contracts;
 
 public sealed record NotificationQueryRequest
 {
+    [StringLength(40, MinimumLength = 2)]
+    public string? Store { get; init; }
+
     public bool UnreadOnly { get; init; }
 
     [Range(1, 1_000_000)]
@@ -130,6 +133,9 @@ public sealed record ModerationSellerItemResponse(
 
 public sealed record SellerModerationActionRequest
 {
+    [StringLength(40, MinimumLength = 2)]
+    public string? Store { get; init; }
+
     /// <summary>"notify" | "warn" | "suspend" | "ban" | "unsuspend"</summary>
     [Required, RegularExpression("^(notify|warn|suspend|ban|unsuspend)$")]
     public required string Action { get; init; }
@@ -144,6 +150,6 @@ public sealed record SellerModerationActionRequest
     [Range(1, 8760)]
     public int? DurationHours { get; init; }
 
-    /// <summary>Optionally hides all active products of the seller in Deve.</summary>
+    /// <summary>Optionally hides all active products of the seller in the store.</summary>
     public bool HideActiveProducts { get; init; }
 }

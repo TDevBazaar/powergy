@@ -11,6 +11,15 @@ export function formatPriceLabel(n: number): string {
   return n > 0 ? formatPrice(n) : "Consultar";
 }
 
+/** Calcula el precio rebajado aplicando un % entero de descuento (1-99) */
+export function calculateDiscountedPrice(
+  basePrice: number,
+  discountPercent: number
+): number {
+  const discounted = basePrice * (1 - discountPercent / 100);
+  return Math.max(0.01, Math.round(discounted * 100) / 100);
+}
+
 /** Fecha corta en español, p.ej. "10 oct 2026" */
 export function formatDate(iso: string): string {
   const d = new Date(iso);

@@ -150,7 +150,7 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
                 )}
               >
                 <ShieldCheck className="h-4 w-4 text-camel-deep" />
-                Panel de administración
+                Mi cuenta · Vender y afiliados
               </a>
               <p className="mt-3 text-center text-[10.5px] leading-relaxed text-muted-foreground">
                 Tienda online · cierre de pedidos por WhatsApp

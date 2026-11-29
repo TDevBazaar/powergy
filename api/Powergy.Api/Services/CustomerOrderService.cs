@@ -30,11 +30,11 @@ public sealed class CustomerOrderService(
         var store = StoreKeys.Resolve(request.Store);
 
         AuthenticatedActor? buyerActor = null;
-        if (store == StoreKeys.Deve)
+        if (StoreKeys.IsMarketplace(store))
         {
             buyerActor = await actors.GetActorAsync(cancellationToken)
                 ?? throw new ApiForbiddenException(
-                    "Inicia sesión con tu cuenta de Google para confirmar tu compra en Deve Tienda.");
+                    "Inicia sesión con tu cuenta de Google para confirmar tu compra en la tienda.");
             buyerActor.EnsureStoreAccess(store);
             buyerActor.EnsureNotSuspended();
             buyerActor.EnsureProfileComplete("realizar compras");

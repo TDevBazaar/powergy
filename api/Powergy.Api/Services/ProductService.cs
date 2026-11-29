@@ -183,7 +183,7 @@ public sealed class ProductService(
         var actor = await actors.GetRequiredActorAsync(cancellationToken);
         actor.EnsureStoreAccess(store);
         actor.EnsureNotSuspended();
-        if (store == StoreKeys.Deve)
+        if (StoreKeys.IsMarketplace(store))
         {
             actor.EnsureProfileComplete("publicar productos");
         }
@@ -319,7 +319,7 @@ public sealed class ProductService(
         var actor = await actors.GetRequiredActorAsync(cancellationToken);
         actor.EnsureStoreAccess(store);
         actor.EnsureNotSuspended();
-        if (store == StoreKeys.Deve)
+        if (StoreKeys.IsMarketplace(store))
         {
             actor.EnsureProfileComplete("publicar productos");
         }
@@ -502,7 +502,7 @@ public sealed class ProductService(
         var actor = await actors.GetRequiredActorAsync(cancellationToken);
         actor.EnsureStoreAccess(store);
         actor.EnsureNotSuspended();
-        if (store == StoreKeys.Deve)
+        if (StoreKeys.IsMarketplace(store))
         {
             actor.EnsureProfileComplete("renovar anuncios");
         }

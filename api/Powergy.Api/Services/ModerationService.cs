@@ -234,12 +234,17 @@ public sealed class ModerationService(
         CancellationToken cancellationToken)
     {
         var store = StoreKeys.Resolve(request.Store ?? StoreKeys.Deve);
+        var isMarketplace = StoreKeys.IsMarketplace(store);
         var now = DateTime.UtcNow;
 
         var query = db.AdminUsers
             .AsNoTracking()
             .Where(user => user.Role == UserRoles.Seller
-                && (user.AllowedStore == store || user.AllowedStore == null));
+                && (user.AllowedStore == store
+                    || user.AllowedStore == null
+                    || (isMarketplace
+                        && (user.AllowedStore == StoreKeys.Deve
+                            || user.AllowedStore == StoreKeys.NovaModa))));
 
         var status = request.Status?.Trim().ToLowerInvariant();
         query = status switch
@@ -313,7 +318,9 @@ public sealed class ModerationService(
 
         var now = DateTime.UtcNow;
         var reason = request.Reason.Trim();
-        var store = seller.AllowedStore ?? StoreKeys.Deve;
+        var store = !string.IsNullOrWhiteSpace(request.Store)
+            ? StoreKeys.Resolve(request.Store)
+            : (seller.AllowedStore ?? StoreKeys.Deve);
         var hiddenCount = 0;
 
         string notifType;

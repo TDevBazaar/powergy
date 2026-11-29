@@ -48,7 +48,7 @@ public sealed class AffiliateService(
         var store = StoreKeys.Resolve(request.Store ?? StoreKeys.Deve);
         actor.EnsureStoreAccess(store);
         actor.EnsureNotSuspended();
-        if (store == StoreKeys.Deve)
+        if (StoreKeys.IsMarketplace(store))
         {
             actor.EnsureProfileComplete("afiliarte a productos");
         }
