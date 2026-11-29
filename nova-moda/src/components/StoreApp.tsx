@@ -1,27 +1,75 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { Compass, Loader2 } from "lucide-react";
 import { Header } from "@/components/layout/Header";
-import { MobileMenu } from "@/components/layout/MobileMenu";
 import { Footer } from "@/components/layout/Footer";
 import { HomeView } from "@/components/views/HomeView";
-import { CategoryView } from "@/components/views/CategoryView";
-import { ProductDetailView } from "@/components/views/ProductDetailView";
-import {
-  SellerProfileView,
-  type SellerProfileInitialData,
-} from "@/components/views/SellerProfileView";
-import { SearchView } from "@/components/views/SearchView";
-import { FavoritesView } from "@/components/views/FavoritesView";
-import { CartView } from "@/components/views/CartView";
-import { CheckoutView } from "@/components/views/CheckoutView";
-import { ContactView } from "@/components/views/ContactView";
-import { AdminView } from "@/components/views/AdminView";
+import type { SellerProfileInitialData } from "@/components/views/SellerProfileView";
 import { EmptyState } from "@/components/shop/EmptyState";
 import { captureReferralFromUrl } from "@/lib/referral";
 import { useRoute } from "@/lib/router";
 import type { Product } from "@/lib/types";
-import { Compass } from "lucide-react";
+
+const MobileMenu = dynamic(
+  () => import("@/components/layout/MobileMenu").then((m) => m.MobileMenu),
+  { ssr: false }
+);
+
+function ViewLoadingFallback() {
+  return (
+    <div className="mx-auto flex min-h-[45vh] max-w-6xl items-center justify-center px-4 py-16">
+      <p className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin text-camel-deep" />
+        Cargando…
+      </p>
+    </div>
+  );
+}
+
+const CategoryView = dynamic(
+  () => import("@/components/views/CategoryView").then((m) => m.CategoryView),
+  { loading: ViewLoadingFallback }
+);
+const ProductDetailView = dynamic(
+  () =>
+    import("@/components/views/ProductDetailView").then(
+      (m) => m.ProductDetailView
+    ),
+  { loading: ViewLoadingFallback }
+);
+const SellerProfileView = dynamic(
+  () =>
+    import("@/components/views/SellerProfileView").then(
+      (m) => m.SellerProfileView
+    ),
+  { loading: ViewLoadingFallback }
+);
+const SearchView = dynamic(
+  () => import("@/components/views/SearchView").then((m) => m.SearchView),
+  { loading: ViewLoadingFallback }
+);
+const FavoritesView = dynamic(
+  () => import("@/components/views/FavoritesView").then((m) => m.FavoritesView),
+  { loading: ViewLoadingFallback }
+);
+const CartView = dynamic(
+  () => import("@/components/views/CartView").then((m) => m.CartView),
+  { loading: ViewLoadingFallback }
+);
+const CheckoutView = dynamic(
+  () => import("@/components/views/CheckoutView").then((m) => m.CheckoutView),
+  { loading: ViewLoadingFallback }
+);
+const ContactView = dynamic(
+  () => import("@/components/views/ContactView").then((m) => m.ContactView),
+  { loading: ViewLoadingFallback }
+);
+const AdminView = dynamic(
+  () => import("@/components/views/AdminView").then((m) => m.AdminView),
+  { loading: ViewLoadingFallback, ssr: false }
+);
 
 export type InitialSellerBundle = SellerProfileInitialData;
 
@@ -118,34 +166,24 @@ export function StoreApp({
 
   // Recuerda el enlace de afiliado (?aff=handle) o legacy (?v=codigo) durante 7 días
   useEffect(() => {
-    if (!mounted) return;
     captureReferralFromUrl();
-  }, [mounted, route.raw]);
-
-  if (!mounted) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background">
-        <div className="flex flex-col items-center gap-3">
-          <span className="flex h-12 w-12 animate-pulse items-center justify-center rounded-full bg-foreground text-lg font-bold text-background">
-            N
-          </span>
-          <span className="text-[11px] font-medium tracking-[0.35em] text-muted-foreground">
-            NOVA MODA
-          </span>
-        </div>
-      </div>
-    );
-  }
+  }, [route.path, route.query]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div className="flex min-h-dvh flex-col bg-background text-foreground">
       <Header onOpenMenu={() => setMenuOpen(true)} />
-      <MobileMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
+      {menuOpen && (
+        <MobileMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
+      )}
       <main className="flex-1">
-        <CurrentView
-          initialProduct={initialProduct}
-          initialSellerBundle={initialSellerBundle}
-        />
+        {mounted || initialProduct || initialSellerBundle ? (
+          <CurrentView
+            initialProduct={initialProduct}
+            initialSellerBundle={initialSellerBundle}
+          />
+        ) : (
+          <HomeView />
+        )}
       </main>
       <Footer />
     </div>

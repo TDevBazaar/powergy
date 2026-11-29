@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo } from "react";
-import { AnimatePresence, motion } from "framer-motion";
 import {
   ClipboardList,
   Heart,
@@ -57,8 +56,6 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
     [categories]
   );
 
-  // Suscripción a sistemas externos: cierra el menú si la ruta del
-  // navegador cambia (atrás/adelante) o si se pulsa Escape.
   useEffect(() => {
     if (!open) return;
     const onHashChange = () => onClose();
@@ -73,91 +70,90 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
     };
   }, [open, onClose]);
 
-  return (
-    <AnimatePresence>
-      {open && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true">
-          <motion.button
-            type="button"
-            aria-label="Cerrar menú"
-            className="absolute inset-0 bg-ink/45 backdrop-blur-sm"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-          />
-          <motion.aside
-            className="absolute inset-y-0 left-0 flex w-[85%] max-w-sm flex-col bg-background shadow-soft"
-            initial={{ x: "-100%" }}
-            animate={{ x: 0 }}
-            exit={{ x: "-100%" }}
-            transition={{ type: "spring", damping: 30, stiffness: 300 }}
-          >
-            <div className="flex items-center justify-between border-b border-border px-5 py-4">
-              <div className="flex flex-col leading-none">
-                <span className="flex items-center gap-2">
-                  <NovaModaMark className="h-8 w-8 shadow-card" />
-                  <span className="text-sm font-bold tracking-[0.18em]">
-                    NOVA MODA
-                  </span>
-                </span>
-                <span className="mt-1 text-[8px] font-medium tracking-[0.4em] text-muted-foreground">
-                  ROPA Y ACCESORIOS
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Cerrar"
-                className="flex h-10 w-10 items-center justify-center rounded-full transition hover:bg-secondary"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+  if (!open) return null;
 
-            <nav
-              aria-label="Menú móvil"
-              className="nice-scroll flex-1 overflow-y-auto px-3 py-4"
-            >
-              {links.map(({ label, to, icon: Icon }) => {
-                const n = countFor(to);
-                return (
+  return (
+    <div
+      className="fixed inset-0 z-50 lg:hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Menú de navegación"
+    >
+      <button
+        type="button"
+        aria-label="Cerrar menú"
+        className="absolute inset-0 bg-ink/45 backdrop-blur-sm animate-in fade-in duration-200"
+        onClick={onClose}
+      />
+      <aside className="absolute inset-y-0 left-0 flex w-[85%] max-w-sm flex-col bg-background shadow-soft animate-in slide-in-from-left duration-200">
+        <div className="flex items-center justify-between border-b border-border px-5 py-4">
+          <div className="flex flex-col leading-none">
+            <span className="flex items-center gap-2">
+              <NovaModaMark className="h-8 w-8 shadow-card" />
+              <span className="text-sm font-bold tracking-[0.18em]">
+                NOVA MODA
+              </span>
+            </span>
+            <span className="mt-1 text-[8px] font-medium tracking-[0.4em] text-muted-foreground">
+              ROPA Y ACCESORIOS
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Cerrar"
+            className="flex h-10 w-10 items-center justify-center rounded-full transition hover:bg-secondary"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <nav
+          aria-label="Menú móvil"
+          className="flex-1 overflow-y-auto px-3 py-4"
+        >
+          <ul className="space-y-1">
+            {links.map(({ label, to, icon: Icon }) => {
+              const count = countFor(to);
+              return (
+                <li key={to}>
                   <a
-                    key={to}
                     href={href(to)}
                     onClick={onClose}
-                    className="mb-1 flex items-center gap-3.5 rounded-2xl px-4 py-3 text-[15px] font-medium transition hover:bg-secondary"
+                    className={cn(
+                      "flex items-center justify-between rounded-2xl px-3.5 py-3 text-sm font-medium transition hover:bg-secondary"
+                    )}
                   >
-                    <Icon className="h-[18px] w-[18px] text-camel-deep" />
-                    <span className="flex-1">{label}</span>
-                    {n > 0 && (
-                      <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-camel px-1.5 text-[10px] font-semibold text-white">
-                        {n}
+                    <span className="flex items-center gap-3">
+                      <Icon className="h-4 w-4 text-camel-deep" />
+                      {label}
+                    </span>
+                    {count > 0 && (
+                      <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-camel-deep px-1.5 text-[11px] font-semibold text-white">
+                        {count}
                       </span>
                     )}
                   </a>
-                );
-              })}
-            </nav>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
 
-            <div className="safe-bottom border-t border-border px-5 py-4">
-              <a
-                href={href("/admin")}
-                onClick={onClose}
-                className={cn(
-                  "flex items-center justify-center gap-2 rounded-full border border-input bg-card px-4 py-3 text-sm font-medium transition hover:border-camel"
-                )}
-              >
-                <ShieldCheck className="h-4 w-4 text-camel-deep" />
-                Mi cuenta · Vender y afiliados
-              </a>
-              <p className="mt-3 text-center text-[10.5px] leading-relaxed text-muted-foreground">
-                Tienda online · cierre de pedidos por WhatsApp
-              </p>
-            </div>
-          </motion.aside>
+        <div className="space-y-2.5 border-t border-border px-5 py-4">
+          <a
+            href={href("/admin")}
+            onClick={onClose}
+            className="flex items-center justify-center gap-2 rounded-full border border-input bg-card px-4 py-2.5 text-xs font-semibold text-foreground transition hover:border-camel hover:bg-secondary"
+          >
+            <ShieldCheck className="h-4 w-4 text-camel-deep" />
+            Mi cuenta / Publicar productos
+          </a>
+          <p className="text-center text-xs text-muted-foreground">
+            Pedidos confirmados directamente por WhatsApp.
+          </p>
         </div>
-      )}
-    </AnimatePresence>
+      </aside>
+    </div>
   );
 }

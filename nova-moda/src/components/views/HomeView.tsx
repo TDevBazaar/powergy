@@ -272,7 +272,7 @@ export function HomeView() {
         <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
           Únete a la lista de NOVA
         </h2>
-        <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-background/70">
+        <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-background/80">
           Recibe novedades y ofertas de la colección.
         </p>
         <form
@@ -290,7 +290,7 @@ export function HomeView() {
             required
             placeholder="tu@correo.com"
             aria-label="Correo electrónico"
-            className="h-12 flex-1 rounded-full border border-background/20 bg-background/10 px-5 text-sm text-background placeholder:text-background/50 focus:outline-none focus:ring-2 focus:ring-camel"
+            className="h-12 flex-1 rounded-full border border-background/25 bg-background/10 px-5 text-sm text-background placeholder:text-background/75 focus:outline-none focus:ring-2 focus:ring-camel"
           />
           <button
             type="submit"

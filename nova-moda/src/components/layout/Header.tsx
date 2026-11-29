@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 function Badge({ count }: { count: number }) {
   if (count <= 0) return null;
   return (
-    <span className="absolute -right-0.5 -top-0.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-camel px-1 text-[10px] font-semibold leading-none text-white shadow-card">
+    <span className="absolute -right-0.5 -top-0.5 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-camel-deep px-1 text-[10px] font-semibold leading-none text-white shadow-card">
       {count > 9 ? "9+" : count}
     </span>
   );
@@ -51,21 +51,36 @@ export function Header({ onOpenMenu }: { onOpenMenu: () => void }) {
     const probe = probeRef.current;
     if (!container || !probe) return;
 
-    const measure = () => {
-      const available = container.clientWidth;
-      if (available <= 0) return;
-      const needed = probe.scrollWidth;
-      setCollapseCategories(needed > available - 2);
+    const mq = window.matchMedia("(min-width: 1024px)");
+    let rafId: number | null = null;
+    let availableWidth = 0;
+    let neededWidth = 0;
+
+    const applyMeasure = () => {
+      rafId = null;
+      if (!mq.matches || availableWidth <= 0 || neededWidth <= 0) return;
+      setCollapseCategories(neededWidth > availableWidth - 2);
     };
 
-    measure();
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver((entries) => {
+      if (!mq.matches) return;
+      for (const entry of entries) {
+        if (entry.target === container) {
+          availableWidth = entry.contentRect.width;
+        } else if (entry.target === probe) {
+          neededWidth = entry.contentRect.width;
+        }
+      }
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(applyMeasure);
+      }
+    });
+
     observer.observe(container);
     observer.observe(probe);
-    window.addEventListener("resize", measure);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", measure);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
     };
   }, [nav]);
 

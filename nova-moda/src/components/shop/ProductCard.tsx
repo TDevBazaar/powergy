@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import {
   Handshake,
@@ -12,7 +13,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { LazyImage } from "@/components/shop/LazyImage";
-import { ShareModal } from "@/components/shop/ShareModal";
 import { useCatalogStore } from "@/lib/catalog";
 import { formatPrice, formatPriceLabel } from "@/lib/format";
 import { formatCommissionText } from "@/lib/powergy-api";
@@ -26,8 +26,13 @@ import { useNova } from "@/lib/store";
 import type { Product } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+const ShareModal = dynamic(
+  () => import("@/components/shop/ShareModal").then((m) => m.ShareModal),
+  { ssr: false }
+);
+
 const BADGE_STYLES: Record<string, string> = {
-  populares: "bg-camel text-white",
+  populares: "bg-camel-deep text-white",
   oferta: "bg-[#B3402E] text-[#FBF6EE]",
 };
 
@@ -217,7 +222,7 @@ export function ProductCard({
             className={cn(
               "relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full shadow-card backdrop-blur transition hover:scale-105",
               cartQty > 0
-                ? "bg-camel text-white"
+                ? "bg-camel-deep text-white"
                 : "bg-background/95 text-foreground hover:bg-background"
             )}
           >
@@ -286,20 +291,22 @@ export function ProductCard({
         </div>
       </div>
 
-      <ShareModal
-        open={shareOpen}
-        onClose={() => setShareOpen(false)}
-        title={product.name}
-        subtitle={`${formatPriceLabel(product.price)} · ${product.categoryName}`}
-        url={shareUrl}
-        message={shareMessage}
-        quote={`${product.name} (${formatPriceLabel(product.price)}) en NOVA MODA`}
-        image={product.image}
-        previewImagePath={buildSharePreviewImagePath({
-          product: product.slug || product.id,
-        })}
-        isAffiliateLink={Boolean(affiliateFromQuery)}
-      />
+      {shareOpen && (
+        <ShareModal
+          open={shareOpen}
+          onClose={() => setShareOpen(false)}
+          title={product.name}
+          subtitle={`${formatPriceLabel(product.price)} · ${product.categoryName}`}
+          url={shareUrl}
+          message={shareMessage}
+          quote={`${product.name} (${formatPriceLabel(product.price)}) en NOVA MODA`}
+          image={product.image}
+          previewImagePath={buildSharePreviewImagePath({
+            product: product.slug || product.id,
+          })}
+          isAffiliateLink={Boolean(affiliateFromQuery)}
+        />
+      )}
     </div>
   );
 }

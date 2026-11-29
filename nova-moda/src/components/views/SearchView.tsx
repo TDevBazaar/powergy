@@ -193,7 +193,7 @@ export function SearchView({
               <SlidersHorizontal className="mr-2 h-4 w-4" />
               Filtros
               {activeCount > 0 && (
-                <span className="ml-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-camel px-1 text-[10px] font-semibold text-white">
+                <span className="ml-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-camel-deep px-1 text-[10px] font-semibold text-white">
                   {activeCount}
                 </span>
               )}
