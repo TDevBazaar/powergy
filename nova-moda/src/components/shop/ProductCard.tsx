@@ -83,7 +83,9 @@ export function ProductCard({
   const commissionShort = product.allowAffiliates
     ? formatCommissionText(
         product.affiliateCommissionType,
-        product.affiliateCommissionValue
+        product.affiliateCommissionValue,
+        undefined,
+        { includeCurrencyCode: false }
       )
     : null;
 

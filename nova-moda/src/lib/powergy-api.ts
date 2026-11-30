@@ -267,7 +267,8 @@ export function slugify(value: string): string {
 export function formatCommissionText(
   type: AffiliateCommissionType | null | undefined,
   value: number | null | undefined,
-  effectivePriceUsd?: number
+  effectivePriceUsd?: number,
+  options?: { includeCurrencyCode?: boolean }
 ): string | null {
   if (
     !type ||
@@ -277,15 +278,16 @@ export function formatCommissionText(
   ) {
     return null;
   }
+  const currencySuffix = options?.includeCurrencyCode === false ? "" : " USD";
   if (type === "percent") {
     const cleanPct = Number.isInteger(value) ? `${value}%` : `${value.toFixed(1)}%`;
     if (effectivePriceUsd && effectivePriceUsd > 0) {
       const est = Math.round(effectivePriceUsd * value) / 100;
-      return `${cleanPct} (~$${est.toFixed(2)} USD)`;
+      return `${cleanPct} (~$${est.toFixed(2)}${currencySuffix})`;
     }
     return cleanPct;
   }
-  return `$${value % 1 === 0 ? value.toFixed(0) : value.toFixed(2)} USD`;
+  return `$${value % 1 === 0 ? value.toFixed(0) : value.toFixed(2)}${currencySuffix}`;
 }
 
 /** Categoría tal como la consumen las vistas */
