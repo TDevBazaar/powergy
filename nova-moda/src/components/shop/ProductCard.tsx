@@ -155,17 +155,25 @@ export function ProductCard({
         </a>
 
         {/* Insignias izquierda */}
-        <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap items-center gap-1">
-          {product.badge && (
+        <div className="pointer-events-none absolute left-3 top-3 right-22 flex flex-wrap items-center gap-1">
+          {!hasDiscount && product.onSale && (
             <span
               className={cn(
                 "rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold tracking-wide",
-                BADGE_STYLES[product.badge]
+                BADGE_STYLES.oferta
               )}
             >
-              {hasDiscount
-                ? `-${product.discountPercent}%`
-                : BADGE_LABELS[product.badge]}
+              {BADGE_LABELS.oferta}
+            </span>
+          )}
+          {(product.featured || product.badge === "populares") && (
+            <span
+              className={cn(
+                "rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold tracking-wide",
+                BADGE_STYLES.populares
+              )}
+            >
+              {BADGE_LABELS.populares}
             </span>
           )}
           {commissionShort && (
