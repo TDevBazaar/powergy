@@ -532,7 +532,7 @@ export function ProductDetailView({
 
       <div className="grid gap-10 lg:grid-cols-2">
         {/* ── Galería ───────────────────────────────────────── */}
-        <div>
+        <div className="min-w-0">
           <div className="relative aspect-[4/5] overflow-hidden rounded-[2rem] bg-secondary shadow-card">
             {product.images.length > 0 ? (
               <LazyImage
@@ -575,7 +575,7 @@ export function ProductDetailView({
         </div>
 
         {/* ── Información ───────────────────────────────────── */}
-        <div>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-secondary px-3 py-1 text-[11px] font-semibold tracking-wide">
               {product.categoryName}
@@ -595,7 +595,7 @@ export function ProductDetailView({
             )}
           </div>
 
-          <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">
+          <h1 className="mt-4 break-words text-3xl font-bold tracking-tight sm:text-4xl">
             {product.name}
           </h1>
 
@@ -613,8 +613,8 @@ export function ProductDetailView({
 
           {/* Tarjeta del vendedor */}
           {product.owner?.handle && (
-            <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3 shadow-card">
-              <div className="flex min-w-0 items-center gap-2.5">
+            <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-border bg-card p-3 shadow-card sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5">
                 {product.owner.avatarUrl ? (
                   <img
                     src={product.owner.avatarUrl}
@@ -626,11 +626,11 @@ export function ProductDetailView({
                     <Store className="h-4 w-4" />
                   </span>
                 )}
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="truncate text-xs font-bold text-foreground">
                     {product.owner.displayName}
                   </p>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1">
                     <p className="truncate font-mono text-[11px] text-muted-foreground">
                       @{product.owner.handle}
                     </p>
@@ -647,7 +647,7 @@ export function ProductDetailView({
                 href={href(
                   `/vendedor/${encodeURIComponent(product.owner.handle)}`
                 )}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-input bg-background px-3 py-1.5 text-xs font-semibold text-foreground transition hover:border-camel hover:bg-secondary"
+                className="inline-flex w-full shrink-0 items-center justify-center gap-1 rounded-full border border-input bg-background px-3 py-1.5 text-xs font-semibold text-foreground transition hover:border-camel hover:bg-secondary sm:w-auto"
               >
                 Ver sus productos
                 <ChevronRight className="h-3.5 w-3.5" />
@@ -727,7 +727,7 @@ export function ProductDetailView({
             </div>
           )}
 
-          <p className="mt-5 whitespace-pre-line text-[14.5px] leading-relaxed text-foreground/80">
+          <p className="mt-5 whitespace-pre-line break-words text-[14.5px] leading-relaxed text-foreground/80">
             {product.description}
           </p>
 
@@ -847,44 +847,62 @@ export function ProductDetailView({
           <Accordion
             type="single"
             collapsible
-            className="mt-7 rounded-[1.4rem] bg-card px-5 shadow-card"
+            className="mt-7 min-w-0 overflow-hidden rounded-[1.4rem] bg-card px-4 shadow-card sm:px-5"
           >
             <AccordionItem value="detalles" className="border-border/70">
               <AccordionTrigger className="text-sm font-semibold">
                 <span className="flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-camel-deep" /> Detalles
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-camel-deep" /> Detalles
                   del producto
                 </span>
               </AccordionTrigger>
               <AccordionContent className="text-[13px] leading-relaxed text-muted-foreground">
-                <dl className="space-y-1.5">
-                  <div className="flex gap-2">
-                    <dt className="min-w-28 text-foreground/70">Categoría</dt>
-                    <dd>{product.categoryName}</dd>
+                <dl className="space-y-2">
+                  <div className="flex items-baseline gap-2.5">
+                    <dt className="w-24 shrink-0 text-foreground/70 sm:w-28">
+                      Categoría
+                    </dt>
+                    <dd className="min-w-0 flex-1 break-words">
+                      {product.categoryName}
+                    </dd>
                   </div>
                   {product.subcategory && (
-                    <div className="flex gap-2">
-                      <dt className="min-w-28 text-foreground/70">
+                    <div className="flex items-baseline gap-2.5">
+                      <dt className="w-24 shrink-0 text-foreground/70 sm:w-28">
                         Subcategoría
                       </dt>
-                      <dd className="capitalize">{product.subcategory}</dd>
+                      <dd className="min-w-0 flex-1 break-words capitalize">
+                        {product.subcategory}
+                      </dd>
                     </div>
                   )}
                   {product.brand && (
-                    <div className="flex gap-2">
-                      <dt className="min-w-28 text-foreground/70">Marca</dt>
-                      <dd>{product.brand}</dd>
+                    <div className="flex items-baseline gap-2.5">
+                      <dt className="w-24 shrink-0 text-foreground/70 sm:w-28">
+                        Marca
+                      </dt>
+                      <dd className="min-w-0 flex-1 break-words">
+                        {product.brand}
+                      </dd>
                     </div>
                   )}
                   {product.model && (
-                    <div className="flex gap-2">
-                      <dt className="min-w-28 text-foreground/70">Modelo</dt>
-                      <dd>{product.model}</dd>
+                    <div className="flex items-baseline gap-2.5">
+                      <dt className="w-24 shrink-0 text-foreground/70 sm:w-28">
+                        Modelo
+                      </dt>
+                      <dd className="min-w-0 flex-1 break-words">
+                        {product.model}
+                      </dd>
                     </div>
                   )}
-                  <div className="flex gap-2">
-                    <dt className="min-w-28 text-foreground/70">Referencia</dt>
-                    <dd className="font-mono text-[12px]">{product.id}</dd>
+                  <div className="flex items-baseline gap-2.5">
+                    <dt className="w-24 shrink-0 text-foreground/70 sm:w-28">
+                      Referencia
+                    </dt>
+                    <dd className="min-w-0 flex-1 break-all font-mono text-[12px]">
+                      {product.id}
+                    </dd>
                   </div>
                 </dl>
               </AccordionContent>

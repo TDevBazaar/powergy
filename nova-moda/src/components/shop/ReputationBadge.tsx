@@ -85,7 +85,7 @@ export function ReputationBadge({
 
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border font-semibold tabular-nums ${pillClass} ${
+      className={`inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded-full border font-semibold tabular-nums ${pillClass} ${
         size === "xs"
           ? "px-2 py-0.5 text-[10px]"
           : "px-2.5 py-0.5 text-[11px]"
