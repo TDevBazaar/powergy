@@ -878,12 +878,12 @@ export function SellerProfileView({
                 : null;
 
               return (
-                <div key={product.id} className="flex flex-col gap-2">
+                <div key={product.id} className="flex min-w-0 flex-col gap-2">
                   <ProductCard product={product} />
 
                   {!isOwnProfile && product.allowAffiliates && commText && (
                     <div
-                      className={`flex items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-xs ${
+                      className={`flex flex-col items-stretch gap-1.5 rounded-2xl border px-2.5 py-2 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-2 sm:px-3 ${
                         isAffiliated
                           ? "border-emerald-200 bg-emerald-50/70"
                           : isSelected
@@ -892,7 +892,10 @@ export function SellerProfileView({
                       }`}
                     >
                       {!isAffiliated ? (
-                        <label className="flex min-w-0 cursor-pointer items-center gap-2 font-semibold text-foreground">
+                        <label
+                          title={`Comisión: ${commText}`}
+                          className="flex min-w-0 cursor-pointer items-center gap-1.5 font-semibold text-foreground sm:gap-2"
+                        >
                           <input
                             type="checkbox"
                             checked={isSelected}
@@ -904,7 +907,10 @@ export function SellerProfileView({
                           </span>
                         </label>
                       ) : (
-                        <span className="truncate text-[11px] font-bold text-emerald-800">
+                        <span
+                          title={`Afiliado (${commText})`}
+                          className="truncate text-[11px] font-bold text-emerald-800"
+                        >
                           ✓ Afiliado ({commText})
                         </span>
                       )}
@@ -913,7 +919,7 @@ export function SellerProfileView({
                         <button
                           type="button"
                           onClick={() => void copyAffiliateLink(product)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-800"
+                          className="inline-flex w-full shrink-0 items-center justify-center gap-1 rounded-full bg-emerald-700 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800 sm:w-auto sm:py-1"
                         >
                           <Copy className="h-3 w-3" />
                           Enlace
@@ -925,7 +931,7 @@ export function SellerProfileView({
                             void handleAffiliateSelected([product.id])
                           }
                           disabled={Boolean(subscribingMode)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-bold text-primary-foreground hover:bg-foreground/90 disabled:opacity-50"
+                          className="inline-flex w-full shrink-0 items-center justify-center gap-1 rounded-full bg-primary px-2.5 py-1.5 text-[11px] font-bold text-primary-foreground hover:bg-foreground/90 disabled:opacity-50 sm:w-auto sm:py-1"
                         >
                           {subscribingMode === product.id ? (
                             <Loader2 className="h-3 w-3 animate-spin" />

@@ -137,7 +137,7 @@ export function ProductCard({
   };
 
   return (
-    <div className={cn("group", className)}>
+    <div className={cn("group min-w-0", className)}>
       <div className="relative overflow-hidden rounded-[1.6rem] bg-secondary aspect-[3/4] shadow-card">
         <a
           href={href(detailPath)}
