@@ -1,6 +1,10 @@
 using System.Buffers.Text;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Powergy.Api.Auth;
 using Powergy.Api.Contracts;
 using Powergy.Api.Data;
@@ -208,7 +212,7 @@ public sealed class ProductService(
             actor.EnsureProfileComplete("publicar productos");
         }
 
-        var slug = RequiredText(request.Slug, nameof(request.Slug));
+        var name = RequiredText(request.Name, nameof(request.Name));
         var id = string.IsNullOrWhiteSpace(request.Id)
             ? $"PRD-{Guid.NewGuid():N}"
             : RequiredText(request.Id, nameof(request.Id));
@@ -223,12 +227,19 @@ public sealed class ProductService(
         }
 
         if (await db.Products.AnyAsync(
-                product => product.Id == id
-                    || (product.Store == store && product.Slug == slug),
+                product => product.Id == id,
                 cancellationToken))
         {
-            throw new ApiConflictException("El ID o slug ya está en uso.");
+            throw new ApiConflictException("El ID ya está en uso.");
         }
+
+        var slug = await ResolveUniqueSlugAsync(
+            store,
+            request.Slug,
+            name,
+            actor.Handle,
+            excludeProductId: null,
+            cancellationToken);
 
         var discountPercent = ProductPricing.NormalizeDiscountPercent(
             request.OnSale,
@@ -254,7 +265,7 @@ public sealed class ProductService(
             Subcategory = RequiredText(request.Subcategory, nameof(request.Subcategory)),
             Brand = RequiredText(request.Brand, nameof(request.Brand)),
             Model = RequiredText(request.Model, nameof(request.Model)),
-            Name = RequiredText(request.Name, nameof(request.Name)),
+            Name = name,
             PriceUsd = request.PriceUsd,
             Specifications = RequiredText(request.Specifications, nameof(request.Specifications)),
             PrimaryImage = ValidateImageReference(request.PrimaryImage),
@@ -272,7 +283,14 @@ public sealed class ProductService(
         };
 
         db.Products.Add(product);
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveProductWithSlugRetryAsync(
+            product,
+            store,
+            request.Slug,
+            name,
+            actor.Handle,
+            excludeProductId: null,
+            cancellationToken);
         await db.Entry(product).Reference(item => item.Category).LoadAsync(cancellationToken);
         await db.Entry(product).Reference(item => item.OwnerAdminUser).LoadAsync(cancellationToken);
 
@@ -373,12 +391,34 @@ public sealed class ProductService(
             throw new ApiValidationException("La categoría no existe o está inactiva.");
         }
 
-        var slug = RequiredText(request.Slug, nameof(request.Slug));
-        if (await db.Products.AnyAsync(
-                item => item.Id != id && item.Store == store && item.Slug == slug,
-                cancellationToken))
+        var name = RequiredText(request.Name, nameof(request.Name));
+        var ownerHandle = product.OwnerAdminUser?.Handle ?? actor.Handle;
+        var requestedSlug = NormalizeSlugBase(request.Slug, name);
+        var nameUnchanged = string.Equals(
+            product.Name.Trim(),
+            name,
+            StringComparison.OrdinalIgnoreCase);
+        var plainOldNameSlug = NormalizeSlugBase(null, product.Name);
+
+        // Si el vendedor edita precio/foto/descripción sin renombrar el producto, conservamos su slug actual
+        // para no romper enlaces ya compartidos en WhatsApp o Facebook.
+        string slug;
+        if (string.Equals(product.Slug, requestedSlug, StringComparison.OrdinalIgnoreCase)
+            || (nameUnchanged
+                && (string.IsNullOrWhiteSpace(request.Slug)
+                    || string.Equals(requestedSlug, plainOldNameSlug, StringComparison.OrdinalIgnoreCase))))
         {
-            throw new ApiConflictException("El slug ya está en uso.");
+            slug = product.Slug;
+        }
+        else
+        {
+            slug = await ResolveUniqueSlugAsync(
+                store,
+                request.Slug,
+                name,
+                ownerHandle,
+                excludeProductId: id,
+                cancellationToken);
         }
 
         var discountPercent = ProductPricing.NormalizeDiscountPercent(
@@ -423,7 +463,7 @@ public sealed class ProductService(
         product.Subcategory = RequiredText(request.Subcategory, nameof(request.Subcategory));
         product.Brand = RequiredText(request.Brand, nameof(request.Brand));
         product.Model = RequiredText(request.Model, nameof(request.Model));
-        product.Name = RequiredText(request.Name, nameof(request.Name));
+        product.Name = name;
         product.PriceUsd = request.PriceUsd;
         product.Specifications = RequiredText(request.Specifications, nameof(request.Specifications));
         product.PrimaryImage = ValidateImageReference(request.PrimaryImage);
@@ -447,7 +487,14 @@ public sealed class ProductService(
         product.AffiliateCommissionType = commissionType;
         product.AffiliateCommissionValue = commissionValue;
 
-        await db.SaveChangesAsync(cancellationToken);
+        await SaveProductWithSlugRetryAsync(
+            product,
+            store,
+            request.Slug,
+            name,
+            ownerHandle,
+            excludeProductId: id,
+            cancellationToken);
 
         await audit.RecordAsync(
             AuditEntityTypes.Product,
@@ -1007,6 +1054,195 @@ public sealed class ProductService(
         {
             throw new ApiValidationException("El cursor de paginación no es válido.");
         }
+    }
+
+    private async Task<string> ResolveUniqueSlugAsync(
+        string store,
+        string? requestedSlug,
+        string fallbackName,
+        string? ownerHandle,
+        string? excludeProductId,
+        CancellationToken cancellationToken)
+    {
+        var baseSlug = NormalizeSlugBase(requestedSlug, fallbackName);
+        var cleanHandle = NormalizeSlugToken(ownerHandle, maxLength: 40);
+
+        var candidates = new List<string>(capacity: 11) { baseSlug };
+        var preferredRoot = baseSlug;
+
+        if (!string.IsNullOrEmpty(cleanHandle))
+        {
+            var withHandle = AppendSlugSuffix(baseSlug, cleanHandle);
+            if (!string.Equals(withHandle, baseSlug, StringComparison.OrdinalIgnoreCase))
+            {
+                candidates.Add(withHandle);
+                preferredRoot = withHandle;
+            }
+        }
+
+        for (var i = 2; i <= 9; i++)
+        {
+            candidates.Add(AppendSlugSuffix(preferredRoot, i.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        var takenQuery = db.Products
+            .AsNoTracking()
+            .Where(item => item.Store == store && candidates.Contains(item.Slug));
+        if (!string.IsNullOrEmpty(excludeProductId))
+        {
+            takenQuery = takenQuery.Where(item => item.Id != excludeProductId);
+        }
+
+        var taken = new HashSet<string>(
+            await takenQuery.Select(item => item.Slug).ToListAsync(cancellationToken),
+            StringComparer.OrdinalIgnoreCase);
+
+        foreach (var candidate in candidates)
+        {
+            if (!taken.Contains(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var suffix = Convert.ToHexString(RandomNumberGenerator.GetBytes(2)).ToLowerInvariant();
+            var candidate = AppendSlugSuffix(preferredRoot, suffix);
+            var exists = await db.Products.AsNoTracking().AnyAsync(
+                item => item.Store == store
+                    && item.Slug == candidate
+                    && (excludeProductId == null || item.Id != excludeProductId),
+                cancellationToken);
+            if (!exists)
+            {
+                return candidate;
+            }
+        }
+
+        var fallbackSuffix = Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant();
+        return AppendSlugSuffix(preferredRoot, fallbackSuffix);
+    }
+
+    private async Task SaveProductWithSlugRetryAsync(
+        Product product,
+        string store,
+        string? requestedSlug,
+        string fallbackName,
+        string? ownerHandle,
+        string? excludeProductId,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            catch (DbUpdateException ex) when (attempt < 2 && IsSlugUniqueViolation(ex))
+            {
+                var baseSlug = NormalizeSlugBase(requestedSlug, fallbackName);
+                var cleanHandle = NormalizeSlugToken(ownerHandle, maxLength: 40);
+                var root = !string.IsNullOrEmpty(cleanHandle)
+                    ? AppendSlugSuffix(baseSlug, cleanHandle)
+                    : baseSlug;
+                var randomSuffix = Convert.ToHexString(RandomNumberGenerator.GetBytes(2)).ToLowerInvariant();
+                var candidate = AppendSlugSuffix(root, randomSuffix);
+
+                // Re-verificar en BD si ese sufijo aleatorio está libre (por seguridad).
+                var exists = await db.Products.AsNoTracking().AnyAsync(
+                    item => item.Store == store
+                        && item.Slug == candidate
+                        && (excludeProductId == null || item.Id != excludeProductId),
+                    cancellationToken);
+                product.Slug = exists
+                    ? AppendSlugSuffix(root, Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant())
+                    : candidate;
+            }
+        }
+    }
+
+    private static bool IsSlugUniqueViolation(DbUpdateException exception)
+    {
+        if (exception.InnerException is not PostgresException pg
+            || pg.SqlState != PostgresErrorCodes.UniqueViolation)
+        {
+            return false;
+        }
+
+        return string.IsNullOrEmpty(pg.ConstraintName)
+            || pg.ConstraintName.Contains("slug", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeSlugBase(string? rawSlug, string fallbackName)
+    {
+        var fromSlug = NormalizeSlugToken(rawSlug, maxLength: 180);
+        if (!string.IsNullOrEmpty(fromSlug))
+        {
+            return fromSlug;
+        }
+
+        var fromName = NormalizeSlugToken(fallbackName, maxLength: 180);
+        return !string.IsNullOrEmpty(fromName) ? fromName : "producto";
+    }
+
+    private static string NormalizeSlugToken(string? input, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            return string.Empty;
+        }
+
+        var decomposed = input.Trim().Normalize(NormalizationForm.FormD);
+        var builder = new StringBuilder(Math.Min(decomposed.Length, maxLength));
+        var lastWasDash = true;
+
+        foreach (var ch in decomposed)
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.NonSpacingMark)
+            {
+                continue;
+            }
+
+            if (char.IsAsciiLetterOrDigit(ch))
+            {
+                builder.Append(char.ToLowerInvariant(ch));
+                lastWasDash = false;
+            }
+            else if (!lastWasDash)
+            {
+                builder.Append('-');
+                lastWasDash = true;
+            }
+
+            if (builder.Length >= maxLength)
+            {
+                break;
+            }
+        }
+
+        return builder.ToString().Trim('-');
+    }
+
+    private static string AppendSlugSuffix(string root, string suffix, int maxLength = 180)
+    {
+        var cleanSuffix = suffix.Trim('-');
+        if (string.IsNullOrEmpty(cleanSuffix))
+        {
+            return root.Length <= maxLength ? root : root[..maxLength].TrimEnd('-');
+        }
+
+        var maxRootLength = Math.Max(1, maxLength - cleanSuffix.Length - 1);
+        var trimmedRoot = root.Length <= maxRootLength
+            ? root
+            : root[..maxRootLength].TrimEnd('-');
+        if (string.IsNullOrEmpty(trimmedRoot))
+        {
+            trimmedRoot = "p";
+        }
+
+        return $"{trimmedRoot}-{cleanSuffix}";
     }
 
     private static string RequiredText(string value, string fieldName)

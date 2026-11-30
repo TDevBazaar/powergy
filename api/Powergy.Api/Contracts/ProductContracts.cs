@@ -149,12 +149,12 @@ public sealed record CreateProductRequest
     [StringLength(100, MinimumLength = 1)]
     public string? Id { get; init; }
 
-    /// <summary>Unique URL slug.</summary>
-    [Required, StringLength(180, MinimumLength = 1)]
+    /// <summary>Optional URL slug; auto-generated and deduplicated if empty or already in use.</summary>
+    [StringLength(180)]
     [RegularExpression(
-        "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$",
+        "^$|^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$",
         ErrorMessage = "El slug solo admite letras, números y guiones simples.")]
-    public required string Slug { get; init; }
+    public string? Slug { get; init; }
 
     /// <summary>ID of an active category.</summary>
     [Required]
@@ -227,12 +227,12 @@ public sealed record CreateProductRequest
 /// <summary>Validated payload used to replace an existing catalog product.</summary>
 public sealed record UpdateProductRequest
 {
-    /// <summary>Unique URL slug.</summary>
-    [Required, StringLength(180, MinimumLength = 1)]
+    /// <summary>Optional URL slug; auto-generated and deduplicated if empty or already in use.</summary>
+    [StringLength(180)]
     [RegularExpression(
-        "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$",
+        "^$|^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$",
         ErrorMessage = "El slug solo admite letras, números y guiones simples.")]
-    public required string Slug { get; init; }
+    public string? Slug { get; init; }
 
     /// <summary>ID of an active category.</summary>
     [Required]
