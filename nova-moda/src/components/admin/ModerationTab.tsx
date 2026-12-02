@@ -10,18 +10,18 @@ import {
   EyeOff,
   ExternalLink,
   Gavel,
+  Handshake,
   Loader2,
   RotateCcw,
   Search,
   ShieldAlert,
+  Store,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AdminModal } from "@/components/admin/AdminModal";
-import {
-  ZoomableThumb,
-  type PreviewImageData,
-} from "@/components/admin/ImagePreviewModal";
+import { type PreviewImageData } from "@/components/admin/ImagePreviewModal";
+import { LazyImage } from "@/components/shop/LazyImage";
 import { PaginationControls } from "@/components/shop/PaginationControls";
 import {
   applySellerModerationAction,
@@ -386,13 +386,14 @@ export function ModerationTab({
               No hay publicaciones recientes para revisar.
             </div>
           ) : (
-            <ul className="space-y-2.5">
+            <div className="grid grid-cols-2 gap-3.5 sm:gap-5 md:grid-cols-3 lg:grid-cols-4">
               {products.map((item) => {
-                const commissionLabel = item.allowAffiliates
+                const commissionShort = item.allowAffiliates
                   ? formatCommissionText(
                       item.affiliateCommissionType,
                       item.affiliateCommissionValue,
-                      item.priceUsd ?? undefined
+                      undefined,
+                      { includeCurrencyCode: false }
                     )
                   : null;
                 const ownerSuspended =
@@ -401,135 +402,175 @@ export function ModerationTab({
                     new Date(item.ownerSuspendedUntil).getTime() > nowMs);
 
                 return (
-                  <li
-                    key={item.id}
-                    className={`flex flex-col gap-3 rounded-2xl border bg-card p-3.5 sm:flex-row sm:items-center ${
-                      item.moderatedAt
-                        ? "border-rose-200 bg-rose-50/30"
-                        : "border-border"
-                    }`}
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <ZoomableThumb
-                        src={item.primaryImage}
-                        alt={item.name}
-                        onPreview={onPreviewImage}
-                        className="h-14 w-14 rounded-xl"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-camel-deep">
-                            {item.category}
+                  <article key={item.id} className="group min-w-0">
+                    {/* Tarjeta vertical 3:4 igual al catálogo NOVA MODA */}
+                    <div
+                      className={`relative aspect-[3/4] w-full overflow-hidden rounded-[1.6rem] bg-secondary shadow-card transition ${
+                        item.moderatedAt && !item.isActive
+                          ? "ring-2 ring-rose-400/80"
+                          : ""
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          item.primaryImage &&
+                          onPreviewImage({
+                            src: item.primaryImage,
+                            alt: item.name,
+                          })
+                        }
+                        aria-label={`Ampliar foto de ${item.name}`}
+                        className="block h-full w-full text-left focus-visible:outline-none"
+                      >
+                        {item.primaryImage ? (
+                          <LazyImage
+                            src={item.primaryImage}
+                            alt={item.name}
+                            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
+                            wrapperClassName="h-full w-full"
+                            className={`transition-transform duration-500 group-hover:scale-[1.06] ${
+                              !item.isActive ? "opacity-65 grayscale-[30%]" : ""
+                            }`}
+                          />
+                        ) : (
+                          <span className="flex h-full w-full items-center justify-center text-xs font-semibold text-muted-foreground">
+                            Sin foto
                           </span>
-                          {item.isActive ? (
-                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                              Publicado
-                            </span>
-                          ) : item.moderatedAt ? (
-                            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                              Retirado por moderación
-                            </span>
-                          ) : (
-                            <span className="rounded-full bg-zinc-200 px-2 py-0.5 text-[10px] font-bold text-foreground/80">
-                              Oculto
-                            </span>
-                          )}
-                          {commissionLabel && (
-                            <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-foreground">
-                              Afiliados: {commissionLabel}
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-0.5 truncate text-sm font-bold text-foreground">
-                          {item.name}{" "}
-                          <span className="font-semibold text-muted-foreground">
-                            · {formatPriceLabel(item.priceUsd ?? 0)}
+                        )}
+                      </button>
+
+                      {/* Degradado inferior */}
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/45 via-black/15 to-transparent" />
+
+                      {/* Arriba izquierda: estado + comisión */}
+                      <div className="pointer-events-none absolute left-2.5 top-2.5 right-22 flex flex-wrap items-center gap-1">
+                        {item.isActive ? (
+                          <span className="rounded-full bg-emerald-600/95 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                            Publicado
                           </span>
-                        </p>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                          <span>
-                            Subido por{" "}
-                            <strong className="text-foreground">
-                              {item.ownerDisplayName}
-                            </strong>
-                            {item.ownerHandle ? ` (@${item.ownerHandle})` : ""}
-                            {item.ownerEmail ? ` · ${item.ownerEmail}` : ""}
+                        ) : item.moderatedAt ? (
+                          <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                            Retirado
                           </span>
-                          <span>· {formatDate(item.createdAt)}</span>
-                          {item.ownerWarningCount > 0 && (
-                            <span className="rounded bg-amber-100 px-1.5 py-0.5 font-bold text-amber-900">
-                              {item.ownerWarningCount} adv.
-                            </span>
-                          )}
-                          {ownerSuspended && (
-                            <span className="rounded bg-rose-100 px-1.5 py-0.5 font-bold text-rose-700">
-                              {item.ownerIsActive ? "Suspendido" : "Bloqueado"}
-                            </span>
-                          )}
-                        </div>
-                        {item.moderationReason && (
-                          <p className="mt-1 text-[11px] font-medium text-rose-700">
-                            Motivo: {item.moderationReason}
-                          </p>
+                        ) : (
+                          <span className="rounded-full bg-zinc-900/85 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                            Oculto
+                          </span>
+                        )}
+                        {commissionShort && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-700/95 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                            <Handshake className="h-2.5 w-2.5" />
+                            {commissionShort}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Arriba derecha: Ver + Acciones vendedor */}
+                      <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5">
+                        <Link
+                          href={`/producto/${encodeURIComponent(item.slug)}`}
+                          target="_blank"
+                          aria-label={`Ver ${item.name}`}
+                          title="Abrir producto"
+                          className="flex h-8.5 w-8.5 items-center justify-center rounded-full bg-background/90 text-foreground shadow-card backdrop-blur transition hover:scale-105 hover:text-camel-deep"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </Link>
+                        {item.ownerId && item.ownerRole === "seller" && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openSellerActionModal({
+                                id: item.ownerId!,
+                                name: item.ownerDisplayName,
+                                handle: item.ownerHandle,
+                                isSuspended: ownerSuspended,
+                                isActive: item.ownerIsActive,
+                              })
+                            }
+                            aria-label={`Moderar vendedor ${item.ownerDisplayName}`}
+                            title="Acciones sobre el vendedor"
+                            className={`flex h-8.5 w-8.5 items-center justify-center rounded-full shadow-card backdrop-blur transition hover:scale-105 ${
+                              ownerSuspended
+                                ? "bg-rose-600 text-white hover:bg-rose-700"
+                                : "border border-amber-300 bg-amber-50/95 text-amber-900 hover:bg-amber-100"
+                            }`}
+                          >
+                            <Gavel className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Abajo dentro de la imagen: Retirar / Restaurar */}
+                      <div className="absolute inset-x-2.5 bottom-2.5 flex items-center gap-1.5 sm:inset-x-3 sm:bottom-3">
+                        {item.isActive ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setHideTarget(item);
+                              setHideReason("");
+                              setHideWarnSeller(true);
+                            }}
+                            className="flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-rose-600 px-3 text-xs font-semibold text-white shadow-card transition hover:bg-rose-700 sm:h-10 sm:text-sm"
+                          >
+                            <EyeOff className="h-3.5 w-3.5 shrink-0" />
+                            <span>Retirar</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleRestore(item)}
+                            className="flex h-9 w-full items-center justify-center gap-1.5 rounded-full bg-emerald-600 px-3 text-xs font-semibold text-white shadow-card transition hover:bg-emerald-700 sm:h-10 sm:text-sm"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5 shrink-0" />
+                            <span>Restaurar</span>
+                          </button>
                         )}
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-zinc-100 pt-2.5 sm:border-t-0 sm:pt-0">
-                      <Link
-                        href={`/producto/${encodeURIComponent(item.slug)}`}
-                        target="_blank"
-                        className="inline-flex h-8 items-center gap-1 rounded-full border border-border bg-card px-2.5 text-xs font-semibold text-foreground/80 hover:bg-secondary/40"
-                      >
-                        <ExternalLink className="h-3 w-3" />
-                        Ver
-                      </Link>
-                      {item.isActive ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHideTarget(item);
-                            setHideReason("");
-                            setHideWarnSeller(true);
-                          }}
-                          className="inline-flex h-8 items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                        >
-                          <EyeOff className="h-3.5 w-3.5" />
-                          Retirar
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleRestore(item)}
-                          className="inline-flex h-8 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          Restaurar
-                        </button>
-                      )}
-                      {item.ownerId && item.ownerRole === "seller" && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openSellerActionModal({
-                              id: item.ownerId!,
-                              name: item.ownerDisplayName,
-                              handle: item.ownerHandle,
-                              isSuspended: ownerSuspended,
-                              isActive: item.ownerIsActive,
-                            })
-                          }
-                          className="inline-flex h-8 items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100"
-                        >
-                          <Gavel className="h-3.5 w-3.5" />
-                          Vendedor
-                        </button>
+                    {/* Pie compacto */}
+                    <div className="mt-2.5 px-1">
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {item.name}
+                      </p>
+
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                        <Store className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{item.ownerDisplayName}</span>
+                        {item.ownerWarningCount > 0 && (
+                          <span className="shrink-0 rounded bg-amber-100 px-1 py-0.5 text-[9.5px] font-bold text-amber-900">
+                            {item.ownerWarningCount} adv.
+                          </span>
+                        )}
+                        {ownerSuspended && (
+                          <span className="shrink-0 rounded bg-rose-100 px-1 py-0.5 text-[9.5px] font-bold text-rose-700">
+                            {item.ownerIsActive ? "Susp." : "Bloq."}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                        <span className="text-sm font-semibold text-foreground tabular-nums">
+                          {formatPriceLabel(item.priceUsd ?? 0)}
+                        </span>
+                        <span className="text-[10.5px] text-muted-foreground">
+                          {formatDate(item.createdAt)}
+                        </span>
+                      </div>
+
+                      {item.moderationReason && (
+                        <p className="mt-0.5 inline-flex max-w-full items-center gap-1 text-[10.5px] font-semibold text-rose-700">
+                          <ShieldAlert className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{item.moderationReason}</span>
+                        </p>
                       )}
                     </div>
-                  </li>
+                  </article>
                 );
               })}
-            </ul>
+            </div>
           )}
 
           <PaginationControls

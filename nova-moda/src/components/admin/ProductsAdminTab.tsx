@@ -1157,7 +1157,9 @@ export function ProductsAdminTab({
             const commLabel = p.allow_affiliates
               ? formatCommissionText(
                   p.affiliate_commission_type,
-                  p.affiliate_commission_value
+                  p.affiliate_commission_value,
+                  undefined,
+                  { includeCurrencyCode: false }
                 )
               : null;
             const canShare = p.isActive && !p.moderated_at;
@@ -1165,7 +1167,7 @@ export function ProductsAdminTab({
               !isSuperAdmin && !p.isActive && Boolean(p.moderated_at);
 
             return (
-              <article key={p.id} className="group">
+              <article key={p.id} className="group min-w-0">
                 {/* Tarjeta todo-imagen estilo catálogo NOVA MODA (3:4) */}
                 <div
                   className={`relative aspect-[3/4] w-full overflow-hidden rounded-[1.6rem] bg-secondary shadow-card transition ${
@@ -1236,15 +1238,11 @@ export function ProductsAdminTab({
                         {p.moderated_at ? "Retirado" : "Oculto"}
                       </span>
                     )}
-                    {hasDiscount ? (
-                      <span className="pointer-events-none rounded-full bg-[#B3402E] px-2 py-0.5 text-[10px] font-bold text-[#FBF6EE] shadow-xs tabular-nums">
-                        -{Math.round(p.discount_percent!)}%
-                      </span>
-                    ) : p.oferta ? (
+                    {!hasDiscount && p.oferta && (
                       <span className="pointer-events-none rounded-full bg-[#B3402E] px-2 py-0.5 text-[10px] font-bold text-[#FBF6EE] shadow-xs">
                         Oferta
                       </span>
-                    ) : null}
+                    )}
                     {(p.top_ventas || p.top_rank !== null) && (
                       <span className="pointer-events-none inline-flex items-center gap-0.5 rounded-full bg-camel px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
                         <Sparkles className="h-2.5 w-2.5" />
@@ -1366,7 +1364,7 @@ export function ProductsAdminTab({
                     {p.name}
                   </p>
 
-                  <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                  <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span
                       className={`text-sm font-semibold tabular-nums ${
                         hasDiscount
@@ -1379,9 +1377,14 @@ export function ProductsAdminTab({
                       {formatPriceLabel(effectivePrice)}
                     </span>
                     {hasDiscount && (
-                      <span className="text-xs text-muted-foreground line-through tabular-nums">
-                        {formatPrice(origPrice)}
-                      </span>
+                      <>
+                        <span className="text-xs text-muted-foreground line-through tabular-nums">
+                          {formatPrice(origPrice)}
+                        </span>
+                        <span className="rounded-full bg-[#B3402E]/12 px-1.5 py-0.5 text-[10.5px] font-bold leading-none text-[#B3402E] tabular-nums">
+                          -{Math.round(p.discount_percent!)}%
+                        </span>
+                      </>
                     )}
                   </div>
 
