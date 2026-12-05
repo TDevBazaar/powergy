@@ -20,7 +20,7 @@ export function HomeView() {
   return (
     <div className="mx-auto max-w-6xl px-4 pb-16 sm:px-6">
       {/* ── Hero ─────────────────────────────────────────────── */}
-      <section className="mt-4 overflow-hidden rounded-[2rem] bg-cream-deep sm:mt-6">
+      <section className="animate-nova-enter mt-4 overflow-hidden rounded-[2rem] bg-cream-deep sm:mt-6">
         <div className="grid items-center gap-8 p-6 sm:p-10 lg:grid-cols-[1.05fr_0.95fr] lg:gap-12 lg:p-14">
           <div className="order-2 lg:order-1">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-card px-3.5 py-1.5 text-[11px] font-semibold tracking-[0.16em] text-camel-deep shadow-card">

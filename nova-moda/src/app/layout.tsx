@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Poppins } from "next/font/google";
 import "./globals.css";
+import { AppLaunchSplash } from "@/components/layout/AppLaunchSplash";
 import { Toaster } from "@/components/ui/sonner";
 import { buildClothingStoreJsonLd, buildWebSiteJsonLd } from "@/lib/seo";
 import { novaSiteConfig } from "@/lib/site";
@@ -15,6 +16,11 @@ const poppins = Poppins({
 export const metadata: Metadata = {
   metadataBase: new URL(novaSiteConfig.siteUrl),
   applicationName: novaSiteConfig.name,
+  appleWebApp: {
+    capable: true,
+    title: novaSiteConfig.name,
+    statusBarStyle: "default",
+  },
   category: "fashion",
   title: {
     default: `${novaSiteConfig.name} | ${novaSiteConfig.tagline}`,
@@ -99,11 +105,16 @@ export default function RootLayout({
   const storeJsonLd = buildClothingStoreJsonLd();
   const webSiteJsonLd = buildWebSiteJsonLd();
 
+  const splashBootstrapScript =
+    "(function(){try{if(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;if(/bot|crawler|spider|lighthouse|pagespeed|whatsapp|facebookexternalhit|twitterbot|telegrambot/i.test(navigator.userAgent||''))return;var k='nova_launch_splash_seen';var isPwa=Boolean((window.matchMedia&&(window.matchMedia('(display-mode: standalone)').matches||window.matchMedia('(display-mode: fullscreen)').matches))||navigator.standalone);if(isPwa||!sessionStorage.getItem(k)){try{sessionStorage.setItem(k,'1');}catch(e){}document.documentElement.dataset.launchSplash=isPwa?'pwa':'web';window.setTimeout(function(){if(document.documentElement.dataset.launchSplash){delete document.documentElement.dataset.launchSplash;}},2600);}}catch(e){}})();";
+
   return (
     <html lang={novaSiteConfig.language} suppressHydrationWarning>
       <body
         className={`${poppins.variable} antialiased bg-background text-foreground font-sans`}
       >
+        <script dangerouslySetInnerHTML={{ __html: splashBootstrapScript }} />
+        <AppLaunchSplash />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(storeJsonLd) }}

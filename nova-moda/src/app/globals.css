@@ -170,3 +170,104 @@
 .nice-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* ── Animación de entrada (Web y App Web instalada / PWA) ────── */
+@keyframes novaEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes splashMarkIn {
+  from {
+    opacity: 0;
+    transform: scale(0.76) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes splashRingPulse {
+  0% {
+    opacity: 0.6;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.55);
+  }
+}
+
+@keyframes splashTextIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes splashBarFill {
+  0% {
+    transform: scaleX(0);
+    opacity: 0.55;
+  }
+  80% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0.85;
+  }
+}
+
+html:not([data-launch-splash]) [data-launch-splash-overlay] {
+  display: none;
+}
+
+html[data-launch-splash="leaving"] [data-launch-splash-overlay] {
+  opacity: 0;
+  transform: scale(1.03);
+  filter: blur(4px);
+  pointer-events: none;
+}
+
+.animate-nova-enter {
+  animation: novaEnter 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-splash-mark {
+  animation: splashMarkIn 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-splash-ring {
+  animation: splashRingPulse 1.05s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-splash-text {
+  animation: splashTextIn 0.48s cubic-bezier(0.22, 1, 0.36, 1) 0.14s both;
+}
+
+.animate-splash-bar {
+  animation: splashBarFill 0.82s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-nova-enter,
+  .animate-splash-mark,
+  .animate-splash-ring,
+  .animate-splash-text,
+  .animate-splash-bar {
+    animation: none;
+  }
+}
