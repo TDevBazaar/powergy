@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
   Check,
   CheckSquare,
   Copy,
+  Download,
   ExternalLink,
   Handshake,
+  Image as ImageIcon,
   ListChecks,
   Loader2,
   Search,
@@ -29,9 +31,18 @@ import {
   buildFacebookShareUrl,
   buildPublicationShareMessage,
   buildSellerPublicationUrl,
+  buildShareImageFileName,
   buildSharePreviewImagePath,
   buildWhatsAppShareUrl,
+  canNativeShareImageFiles,
+  downloadShareImageAsset,
+  fetchSharePreviewAsset,
+  shareImageFileNative,
+  type LoadedShareImage,
 } from "@/lib/share";
+
+const emptySubscribe = () => () => {};
+const getServerFalse = () => false;
 
 export interface ShareableCatalogItem {
   id: string;
@@ -94,8 +105,17 @@ function SharePublicationModalBody({
   const [loadedToken, setLoadedToken] = useState("");
   const [copiedKey, setCopiedKey] = useState<"url" | "msg" | null>(null);
   const [debouncedPreviewPath, setDebouncedPreviewPath] = useState("");
-  const [loadedPreviewPath, setLoadedPreviewPath] = useState("");
+  const [previewAsset, setPreviewAsset] = useState<LoadedShareImage | null>(
+    null
+  );
   const [failedPreviewPath, setFailedPreviewPath] = useState("");
+  const [sharingImage, setSharingImage] = useState(false);
+
+  const canShareFiles = useSyncExternalStore(
+    emptySubscribe,
+    canNativeShareImageFiles,
+    getServerFalse
+  );
 
   const needsFetch = Boolean(
     token && (!prefetchedOwnProducts || !prefetchedAffiliateProducts)
@@ -257,6 +277,48 @@ function SharePublicationModalBody({
       controller.abort();
     };
   }, [ogPreviewPath, shareUrl, mode, selectedIds.length]);
+
+  useEffect(() => {
+    if (!debouncedPreviewPath) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    const targetPath = debouncedPreviewPath;
+    const fileName = buildShareImageFileName(
+      customTitle || `catalogo-${effectiveHandle || "novamoda"}`,
+      "novamoda-catalogo"
+    );
+
+    fetchSharePreviewAsset(targetPath, fileName, controller.signal)
+      .then((asset) => {
+        if (cancelled) {
+          URL.revokeObjectURL(asset.objectUrl);
+          return;
+        }
+        setPreviewAsset(asset);
+      })
+      .catch((err) => {
+        if (
+          cancelled ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
+          return;
+        }
+        setFailedPreviewPath(targetPath);
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [debouncedPreviewPath, customTitle, effectiveHandle]);
+
+  useEffect(() => {
+    return () => {
+      if (previewAsset) {
+        URL.revokeObjectURL(previewAsset.objectUrl);
+      }
+    };
+  }, [previewAsset]);
 
   const shareMessage = useMemo(() => {
     if (!shareUrl) return "";
@@ -643,127 +705,227 @@ function SharePublicationModalBody({
           </p>
         ) : (
           <>
-            {ogPreviewPath && (() => {
-              const isSynced = debouncedPreviewPath === ogPreviewPath;
-              const isReady =
-                isSynced && loadedPreviewPath === debouncedPreviewPath;
+            {(() => {
+              const isSynced = Boolean(
+                ogPreviewPath && debouncedPreviewPath === ogPreviewPath
+              );
+              const activeAsset =
+                isSynced && previewAsset?.path === debouncedPreviewPath
+                  ? previewAsset
+                  : null;
+              const isReady = Boolean(activeAsset);
               const isFailed =
-                isSynced && failedPreviewPath === debouncedPreviewPath;
-              const isLoadingPreview = !isReady && !isFailed;
+                isSynced &&
+                failedPreviewPath === debouncedPreviewPath &&
+                !activeAsset;
+              const isLoadingPreview =
+                Boolean(ogPreviewPath) && !isReady && !isFailed;
+              const waHref = buildWhatsAppShareUrl(shareMessage);
+              const fbHref = buildFacebookShareUrl(
+                shareUrl,
+                customTitle ||
+                  (mode === "selected"
+                    ? `Selección de ${effectiveName} (${selectedIds.length} productos)`
+                    : `Catálogo de ${effectiveName} en NOVA MODA`)
+              );
+
+              const handleSharePubImage = async () => {
+                if (!activeAsset || sharingImage) return;
+                setSharingImage(true);
+                try {
+                  const res = await shareImageFileNative({
+                    file: activeAsset.file,
+                    title: customTitle || `Catálogo de ${effectiveName}`,
+                    text: shareMessage,
+                  });
+                  if (res === "unsupported") {
+                    window.open(waHref, "_blank", "noopener,noreferrer");
+                  }
+                } finally {
+                  setSharingImage(false);
+                }
+              };
+
+              const handleDownloadPubImage = () => {
+                if (!activeAsset) return;
+                downloadShareImageAsset(activeAsset);
+                toast.success(
+                  "Imagen guardada (lista para enviar en WhatsApp o redes)"
+                );
+              };
+
               return (
-                <div className="overflow-hidden rounded-2xl border border-border bg-secondary/40">
-                  <div className="flex items-center justify-between border-b border-border/70 px-3 py-1.5 text-[10.5px] font-semibold text-muted-foreground">
-                    <span>Tarjeta visual (WhatsApp y Facebook)</span>
-                    {isReady ? (
-                      <span className="text-emerald-700">Lista ✓</span>
-                    ) : isFailed ? (
-                      <span>Sin vista previa</span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1.5 text-camel-deep">
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        Preparando…
-                      </span>
+                <>
+                  {ogPreviewPath && (
+                    <div className="overflow-hidden rounded-2xl border border-border bg-secondary/40">
+                      <div className="flex items-center justify-between gap-2 border-b border-border/70 px-3 py-1.5 text-[10.5px] font-semibold text-muted-foreground">
+                        <span>Tarjeta visual lista para compartir</span>
+                        <div className="flex items-center gap-2">
+                          {isReady && (
+                            <button
+                              type="button"
+                              onClick={handleDownloadPubImage}
+                              className="inline-flex items-center gap-1 rounded-full bg-card px-2 py-0.5 text-[10.5px] font-semibold text-foreground shadow-2xs ring-1 ring-border transition hover:bg-secondary"
+                            >
+                              <Download className="h-3 w-3" />
+                              Guardar
+                            </button>
+                          )}
+                          {isReady ? (
+                            <span className="text-emerald-700">Lista ✓</span>
+                          ) : isFailed ? (
+                            <span>Sin imagen</span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 text-camel-deep">
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                              Preparando…
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="relative aspect-[800/420] w-full bg-secondary/60">
+                        {isLoadingPreview && (
+                          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-secondary/75 text-xs font-medium text-muted-foreground">
+                            <Loader2 className="h-6 w-6 animate-spin text-camel-deep" />
+                            <span>Generando minicatálogo…</span>
+                          </div>
+                        )}
+                        {isFailed ? (
+                          <div className="flex h-full w-full items-center justify-center px-4 text-center text-xs text-muted-foreground">
+                            No se pudo cargar la tarjeta, pero el enlace funciona correctamente.
+                          </div>
+                        ) : activeAsset ? (
+                          <img
+                            src={activeAsset.objectUrl}
+                            alt="Vista previa de tu publicación"
+                            className="h-full w-full object-cover"
+                          />
+                        ) : null}
+                      </div>
+                    </div>
+                  )}
+
+                  <p className="break-all rounded-xl border border-border bg-card px-3 py-2 font-mono text-[11px] text-foreground">
+                    {shareUrl}
+                  </p>
+
+                  {canShareFiles && ogPreviewPath && !isFailed ? (
+                    <div className="space-y-2.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleSharePubImage()}
+                        disabled={!isReady || sharingImage}
+                        className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-[#25D366] px-4 text-xs font-bold text-white shadow-card transition hover:bg-[#1FB858] disabled:opacity-65"
+                      >
+                        {isLoadingPreview || sharingImage ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <ImageIcon className="h-4 w-4" />
+                        )}
+                        {isLoadingPreview
+                          ? "Generando imagen…"
+                          : "Enviar imagen directo (WhatsApp / Estados / Redes)"}
+                      </button>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/80 px-3 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
+                        >
+                          <WhatsAppIcon className="h-3.5 w-3.5" />
+                          Solo enlace WA
+                        </a>
+
+                        <a
+                          href={fbHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-[#1877F2] px-3 text-xs font-bold text-white shadow-card transition hover:bg-[#1465CE]"
+                        >
+                          <FacebookIcon className="h-3.5 w-3.5" />
+                          Facebook
+                        </a>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <a
+                        href={waHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[#25D366] px-4 text-xs font-bold text-white shadow-card transition hover:bg-[#1FB858]"
+                      >
+                        <WhatsAppIcon className="h-4 w-4" />
+                        Compartir por WhatsApp
+                      </a>
+
+                      <a
+                        href={fbHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[#1877F2] px-4 text-xs font-bold text-white shadow-card transition hover:bg-[#1465CE]"
+                      >
+                        <FacebookIcon className="h-4 w-4" />
+                        Compartir en Facebook
+                      </a>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyValue(
+                          shareUrl,
+                          "url",
+                          "Enlace copiado al portapapeles"
+                        )
+                      }
+                      className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground transition hover:bg-foreground/90"
+                    >
+                      {copiedKey === "url" ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      {copiedKey === "url" ? "Copiado" : "Copiar enlace"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyValue(
+                          shareMessage,
+                          "msg",
+                          "Texto con lista de productos y enlace copiado"
+                        )
+                      }
+                      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-input bg-card px-4 text-xs font-semibold text-foreground transition hover:border-camel hover:bg-secondary"
+                    >
+                      {copiedKey === "msg" ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-700" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      Copiar texto + enlace
+                    </button>
+
+                    {isReady && (
+                      <button
+                        type="button"
+                        onClick={handleDownloadPubImage}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-input bg-card px-3.5 text-xs font-semibold text-foreground transition hover:border-camel hover:bg-secondary"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Descargar imagen
+                      </button>
                     )}
                   </div>
-                  <div className="relative aspect-[800/420] w-full bg-secondary/60">
-                    {isLoadingPreview && (
-                      <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-secondary/75 text-xs font-medium text-muted-foreground">
-                        <Loader2 className="h-6 w-6 animate-spin text-camel-deep" />
-                        <span>Generando minicatálogo…</span>
-                      </div>
-                    )}
-                    {isFailed ? (
-                      <div className="flex h-full w-full items-center justify-center px-4 text-center text-xs text-muted-foreground">
-                        No se pudo cargar la vista previa, pero el enlace funciona correctamente.
-                      </div>
-                    ) : debouncedPreviewPath ? (
-                      <img
-                        key={debouncedPreviewPath}
-                        src={debouncedPreviewPath}
-                        alt="Vista previa de tu publicación"
-                        onLoad={() => setLoadedPreviewPath(debouncedPreviewPath)}
-                        onError={() => setFailedPreviewPath(debouncedPreviewPath)}
-                        className={`h-full w-full object-cover transition-opacity duration-300 ${
-                          isReady ? "opacity-100" : "opacity-0"
-                        }`}
-                      />
-                    ) : null}
-                  </div>
-                </div>
+                </>
               );
             })()}
-
-            <p className="break-all rounded-xl border border-border bg-card px-3 py-2 font-mono text-[11px] text-foreground">
-              {shareUrl}
-            </p>
-
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <a
-                href={buildWhatsAppShareUrl(shareMessage)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[#25D366] px-4 text-xs font-bold text-white shadow-card transition hover:bg-[#1FB858]"
-              >
-                <WhatsAppIcon className="h-4 w-4" />
-                Compartir por WhatsApp
-              </a>
-
-              <a
-                href={buildFacebookShareUrl(
-                  shareUrl,
-                  customTitle ||
-                    (mode === "selected"
-                      ? `Selección de ${effectiveName} (${selectedIds.length} productos)`
-                      : `Catálogo de ${effectiveName} en NOVA MODA`)
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[#1877F2] px-4 text-xs font-bold text-white shadow-card transition hover:bg-[#1465CE]"
-              >
-                <FacebookIcon className="h-4 w-4" />
-                Compartir en Facebook
-              </a>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  void copyValue(
-                    shareUrl,
-                    "url",
-                    "Enlace copiado al portapapeles"
-                  )
-                }
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-primary px-4 text-xs font-semibold text-primary-foreground transition hover:bg-foreground/90"
-              >
-                {copiedKey === "url" ? (
-                  <Check className="h-3.5 w-3.5" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-                {copiedKey === "url" ? "Copiado" : "Copiar enlace"}
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  void copyValue(
-                    shareMessage,
-                    "msg",
-                    "Texto con lista de productos y enlace copiado"
-                  )
-                }
-                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-input bg-card px-4 text-xs font-semibold text-foreground transition hover:border-camel hover:bg-secondary"
-              >
-                {copiedKey === "msg" ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-700" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-                Copiar texto + enlace
-              </button>
-            </div>
           </>
         )}
       </div>

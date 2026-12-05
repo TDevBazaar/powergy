@@ -282,3 +282,116 @@ export function buildPublicationShareMessage(
 
   return lines.join("\n");
 }
+
+/* ── Compartir imagen directa (Web Share Level 2, estilo Chess.com) ─ */
+
+export interface LoadedShareImage {
+  path: string;
+  file: File;
+  objectUrl: string;
+}
+
+let cachedCanShareFiles: boolean | null = null;
+
+/** Detecta si el dispositivo permite enviar archivos de imagen directo a WhatsApp/Apps */
+export function canNativeShareImageFiles(): boolean {
+  if (typeof navigator === "undefined") return false;
+  if (cachedCanShareFiles !== null) return cachedCanShareFiles;
+  if (
+    typeof navigator.share !== "function" ||
+    typeof navigator.canShare !== "function" ||
+    typeof File === "undefined"
+  ) {
+    cachedCanShareFiles = false;
+    return false;
+  }
+  try {
+    const probe = new File([new Uint8Array([0xff, 0xd8])], "preview.jpg", {
+      type: "image/jpeg",
+    });
+    cachedCanShareFiles = navigator.canShare({ files: [probe] });
+  } catch {
+    cachedCanShareFiles = false;
+  }
+  return cachedCanShareFiles;
+}
+
+export function buildShareImageFileName(
+  title: string,
+  fallbackPrefix = "novamoda"
+): string {
+  const clean = title
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+  return `${clean || fallbackPrefix}.jpg`;
+}
+
+export async function fetchSharePreviewAsset(
+  previewPath: string,
+  fileName: string,
+  signal?: AbortSignal
+): Promise<LoadedShareImage> {
+  const response = await fetch(previewPath, {
+    signal,
+    cache: "force-cache",
+    credentials: "omit",
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  const blob = await response.blob();
+  if (!blob.size || !blob.type.startsWith("image/")) {
+    throw new Error("Respuesta sin imagen válida");
+  }
+  const mime = blob.type || "image/jpeg";
+  const ext = mime.includes("png") ? ".png" : ".jpg";
+  const normalizedName = fileName.replace(/\.(png|jpe?g|webp)$/i, "") + ext;
+  const file = new File([blob], normalizedName, { type: mime });
+  const objectUrl = URL.createObjectURL(blob);
+  return { path: previewPath, file, objectUrl };
+}
+
+export async function shareImageFileNative(opts: {
+  file: File;
+  title: string;
+  text: string;
+}): Promise<"shared" | "cancelled" | "unsupported"> {
+  if (
+    typeof navigator === "undefined" ||
+    typeof navigator.share !== "function" ||
+    typeof navigator.canShare !== "function"
+  ) {
+    return "unsupported";
+  }
+  try {
+    if (!navigator.canShare({ files: [opts.file] })) {
+      return "unsupported";
+    }
+    // No pasar `url` separado cuando se adjunta `files`, para evitar que WhatsApp/iOS
+    // descarte la foto o el pie con enlace (la URL ya viene dentro de `text`).
+    await navigator.share({
+      files: [opts.file],
+      title: opts.title,
+      text: opts.text,
+    });
+    return "shared";
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      return "cancelled";
+    }
+    return "unsupported";
+  }
+}
+
+export function downloadShareImageAsset(asset: LoadedShareImage): void {
+  const link = document.createElement("a");
+  link.href = asset.objectUrl;
+  link.download = asset.file.name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
