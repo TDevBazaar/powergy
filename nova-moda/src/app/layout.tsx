@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Poppins } from "next/font/google";
+import { Cormorant_Garamond, Poppins } from "next/font/google";
 import "./globals.css";
 import { AppLaunchSplash } from "@/components/layout/AppLaunchSplash";
 import { Toaster } from "@/components/ui/sonner";
@@ -10,6 +10,14 @@ const poppins = Poppins({
   variable: "--font-poppins",
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
+  display: "swap",
+});
+
+const cormorant = Cormorant_Garamond({
+  variable: "--font-editorial",
+  subsets: ["latin"],
+  weight: ["500", "600", "700"],
+  style: ["normal", "italic"],
   display: "swap",
 });
 
@@ -111,7 +119,7 @@ export default function RootLayout({
   return (
     <html lang={novaSiteConfig.language} suppressHydrationWarning>
       <body
-        className={`${poppins.variable} antialiased bg-background text-foreground font-sans`}
+        className={`${poppins.variable} ${cormorant.variable} antialiased bg-background text-foreground font-sans`}
       >
         <script dangerouslySetInnerHTML={{ __html: splashBootstrapScript }} />
         <AppLaunchSplash />

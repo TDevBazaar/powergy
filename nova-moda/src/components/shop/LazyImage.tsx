@@ -110,7 +110,7 @@ export function LazyImage({
   wrapperClassName,
   sizes = DEFAULT_SIZES,
   priority = false,
-  rootMargin = "80px 0px",
+  rootMargin = "240px 0px",
   showPulseDot = false,
   fallbackIconSize = "md",
 }: LazyImageProps) {
