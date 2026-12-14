@@ -273,7 +273,7 @@ html[data-launch-splash="leaving"] [data-launch-splash-overlay] {
 .line-mask {
   display: block;
   overflow: hidden;
-  padding-bottom: 0.08em;
+  padding-bottom: 0.12em;
 }
 
 .line-inner {

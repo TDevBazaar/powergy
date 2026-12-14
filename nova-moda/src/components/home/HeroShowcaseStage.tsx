@@ -40,9 +40,11 @@ export function HeroShowcaseStage({
   const wordFrontRef = useRef<HTMLDivElement>(null);
   const copyScrollRef = useRef<HTMLDivElement>(null);
   const garmentScrollRef = useRef<HTMLDivElement>(null);
+  const heroFlightSlotRef = useRef<HTMLDivElement>(null);
   const tiltLayerRef = useRef<HTMLDivElement>(null);
   const shadowRef = useRef<HTMLDivElement>(null);
   const garmentStageRef = useRef<HTMLDivElement>(null);
+  const prevLookIdxRef = useRef<number | null>(null);
   const pointerDownXRef = useRef<number | null>(null);
 
   const quickRotXRef = useRef<((v: number) => void) | null>(null);
@@ -71,24 +73,6 @@ export function HeroShowcaseStage({
       const mm = gsap.matchMedia();
 
       mm.add("(prefers-reduced-motion: no-preference)", () => {
-        gsap.from(".hero-copy-beat", {
-          y: 26,
-          opacity: 0,
-          duration: 0.72,
-          stagger: 0.08,
-          ease: "power3.out",
-          clearProps: "transform,opacity",
-        });
-
-        gsap.from(".hero-promo-card", {
-          y: 16,
-          opacity: 0,
-          duration: 0.56,
-          delay: 0.25,
-          ease: "power3.out",
-          clearProps: "transform,opacity",
-        });
-
         if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
           if (tiltLayerRef.current && shadowRef.current) {
             quickRotXRef.current = gsap.quickTo(tiltLayerRef.current, "rotationX", {
@@ -172,14 +156,6 @@ export function HeroShowcaseStage({
             0
           );
         }
-        if (garmentScrollRef.current) {
-          tl.fromTo(
-            garmentScrollRef.current,
-            { y: 0 },
-            { y: -125, ease: "none" },
-            0
-          );
-        }
       });
 
       mm.add("(max-width: 1023px) and (prefers-reduced-motion: no-preference)", () => {
@@ -222,30 +198,336 @@ export function HeroShowcaseStage({
     { scope: sectionRef }
   );
 
-  // Morph sincronizado al cambiar entre Look 01 / 02 / 03
+  // Entrada editorial sincronizada tras el splash + caída física de tela real
   useEffect(() => {
+    const prevIdx = prevLookIdxRef.current;
+    const isInitialMount = prevIdx === null || prevIdx === selectedLookIdx;
+
     if (
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
+      prevLookIdxRef.current = selectedLookIdx;
       return;
     }
 
-    if (garmentStageRef.current) {
-      gsap.fromTo(
-        garmentStageRef.current,
-        { opacity: 0.15, y: 22, scale: 0.92, rotation: -3 },
-        {
-          opacity: 1,
+    const stage = garmentStageRef.current;
+    const shadow = shadowRef.current;
+    const section = sectionRef.current;
+    if (!stage || !section) return;
+
+    let cancelled = false;
+    let activeTl: gsap.core.Timeline | null = null;
+    let shadowTl: gsap.core.Timeline | null = null;
+    let copyTl: gsap.core.Tween | null = null;
+    let titleTl: gsap.core.Tween | null = null;
+    let wordBackTl: gsap.core.Tween | null = null;
+    let promoTl: gsap.core.Tween | null = null;
+    let observer: MutationObserver | null = null;
+    let fallbackTimer: number | null = null;
+    let imgEl: HTMLImageElement | null = null;
+    let onImgLoad: (() => void) | null = null;
+
+    if (isInitialMount) {
+      const mobile = window.innerWidth < 1024;
+      const startY = mobile ? -200 : -280;
+      const titleLines = section.querySelectorAll(".hero-title-line");
+      const copyBeats = section.querySelectorAll(".hero-copy-beat");
+      const promoCard = section.querySelector(".hero-promo-card");
+
+      // Estado inicial suspendido antes de caer la tela y revelarse las letras (evita flash estático)
+      gsap.set(stage, {
+        opacity: 0,
+        y: startY,
+        scaleX: 0.84,
+        scaleY: 1.14,
+        skewX: -3,
+        rotation: -5.5,
+        rotationX: 22,
+        clipPath: "inset(0% 0% 24% 0%)",
+        transformOrigin: "50% 8%",
+      });
+      if (shadow && window.scrollY < 16) {
+        gsap.set(shadow, { scaleX: 0.25, scaleY: 0.45, opacity: 0.08 });
+      }
+      if (titleLines.length) {
+        gsap.set(titleLines, { yPercent: 112, opacity: 0 });
+      }
+      if (copyBeats.length) {
+        gsap.set(copyBeats, { y: 28, opacity: 0 });
+      }
+      if (promoCard) {
+        gsap.set(promoCard, { y: 20, opacity: 0 });
+      }
+      if (wordBackRef.current) {
+        gsap.set(wordBackRef.current, { x: 56, opacity: 0 });
+      }
+
+      const startDropSequence = () => {
+        if (cancelled) return;
+        prevLookIdxRef.current = selectedLookIdx;
+
+        // Entrada lenta y pausada de las letras del Hero (título en máscara + bloques escalonados)
+        if (wordBackRef.current) {
+          wordBackTl = gsap.to(wordBackRef.current, {
+            x: 0,
+            opacity: 1,
+            duration: 1.85,
+            delay: 0.12,
+            ease: "power2.out",
+            clearProps: "transform,opacity",
+          });
+        }
+
+        if (titleLines.length) {
+          titleTl = gsap.to(titleLines, {
+            yPercent: 0,
+            opacity: 1,
+            duration: 1.5,
+            delay: 0.18,
+            stagger: 0.28,
+            ease: "expo.out",
+            clearProps: "transform,opacity",
+          });
+        }
+
+        copyTl = gsap.to(copyBeats, {
           y: 0,
-          scale: 1,
-          rotation: 0,
-          duration: 0.62,
+          opacity: 1,
+          duration: 1.25,
+          delay: 0.08,
+          stagger: 0.22,
           ease: "power3.out",
           clearProps: "transform,opacity",
+        });
+
+        if (promoCard) {
+          promoTl = gsap.to(promoCard, {
+            y: 0,
+            opacity: 1,
+            duration: 1.05,
+            delay: 1.12,
+            ease: "power3.out",
+            clearProps: "transform,opacity",
+          });
         }
-      );
+
+        // Caída gravitacional desde arriba + despliegue de tela + embolsado de aire + vaivén amortiguado
+        activeTl = gsap.timeline({
+          onComplete: () => {
+            if (garmentStageRef.current) {
+              gsap.set(garmentStageRef.current, {
+                clearProps: "clipPath,transform,opacity",
+              });
+            }
+          },
+        });
+
+        activeTl
+          .to(stage, {
+            opacity: 1,
+            clipPath: "inset(0% 0% 0% 0%)",
+            duration: 0.24,
+            ease: "power2.out",
+          })
+          .to(
+            stage,
+            {
+              y: 22,
+              scaleX: 1.07,
+              scaleY: 0.905,
+              skewX: 2.2,
+              rotation: 2.6,
+              rotationX: -9,
+              duration: 0.68,
+              ease: "power2.in",
+            },
+            0
+          )
+          .to(stage, {
+            y: -11,
+            scaleX: 0.975,
+            scaleY: 1.04,
+            skewX: -1.1,
+            rotation: -1.2,
+            rotationX: 4,
+            duration: 0.4,
+            ease: "sine.inOut",
+          })
+          .to(stage, {
+            y: 4,
+            scaleX: 1.012,
+            scaleY: 0.985,
+            skewX: 0.4,
+            rotation: 0.5,
+            rotationX: -1.5,
+            duration: 0.34,
+            ease: "sine.inOut",
+          })
+          .to(stage, {
+            y: 0,
+            scaleX: 1,
+            scaleY: 1,
+            skewX: 0,
+            rotation: 0,
+            rotationX: 0,
+            duration: 0.34,
+            ease: "power2.out",
+          });
+
+        if (shadow && window.scrollY < 16) {
+          shadowTl = gsap.timeline({
+            onComplete: () => {
+              if (shadowRef.current) {
+                gsap.set(shadowRef.current, { clearProps: "transform" });
+              }
+            },
+          });
+          shadowTl
+            .to(shadow, {
+              scaleX: 1.16,
+              scaleY: 1.05,
+              opacity: 1,
+              duration: 0.68,
+              ease: "power2.in",
+            })
+            .to(shadow, {
+              scaleX: 0.93,
+              scaleY: 0.96,
+              opacity: 0.72,
+              duration: 0.4,
+              ease: "sine.inOut",
+            })
+            .to(shadow, {
+              scaleX: 1.03,
+              opacity: 0.95,
+              duration: 0.34,
+              ease: "sine.inOut",
+            })
+            .to(shadow, {
+              scaleX: 1,
+              scaleY: 1,
+              opacity: 1,
+              duration: 0.34,
+              ease: "power2.out",
+            });
+        }
+      };
+
+      const tryLaunchWhenVisible = () => {
+        if (cancelled) return;
+        const splashState = document.documentElement.dataset.launchSplash;
+        const splashGoneOrLeaving =
+          !splashState || splashState === "leaving";
+
+        if (!splashGoneOrLeaving) return false;
+
+        observer?.disconnect();
+        observer = null;
+        if (fallbackTimer !== null) {
+          window.clearTimeout(fallbackTimer);
+          fallbackTimer = null;
+        }
+
+        imgEl = stage.querySelector("img");
+        if (!imgEl || (imgEl.complete && imgEl.naturalWidth > 0)) {
+          startDropSequence();
+        } else {
+          onImgLoad = () => startDropSequence();
+          imgEl.addEventListener("load", onImgLoad, { once: true });
+          fallbackTimer = window.setTimeout(startDropSequence, 350);
+        }
+        return true;
+      };
+
+      if (!tryLaunchWhenVisible()) {
+        observer = new MutationObserver(() => {
+          tryLaunchWhenVisible();
+        });
+        observer.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ["data-launch-splash"],
+        });
+        fallbackTimer = window.setTimeout(() => {
+          if (!cancelled) startDropSequence();
+        }, 1600);
+      }
+
+      return () => {
+        cancelled = true;
+        observer?.disconnect();
+        if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
+        if (imgEl && onImgLoad) imgEl.removeEventListener("load", onImgLoad);
+        activeTl?.kill();
+        shadowTl?.kill();
+        copyTl?.kill();
+        titleTl?.kill();
+        wordBackTl?.kill();
+        promoTl?.kill();
+        gsap.set(stage, { clearProps: "clipPath,transform,opacity" });
+        if (shadow && window.scrollY < 16) {
+          gsap.set(shadow, { clearProps: "transform,opacity" });
+        }
+        gsap.set(titleLines, { clearProps: "transform,opacity" });
+        gsap.set(copyBeats, { clearProps: "transform,opacity" });
+        if (promoCard) gsap.set(promoCard, { clearProps: "transform,opacity" });
+        if (wordBackRef.current) gsap.set(wordBackRef.current, { clearProps: "transform,opacity" });
+      };
     }
+
+    // Relevo suave de prenda al cambiar entre siluetas (Abrigo / Chaqueta / Vestido)
+    prevLookIdxRef.current = selectedLookIdx;
+    gsap.killTweensOf(stage);
+    activeTl = gsap.timeline({
+      onComplete: () => {
+        if (garmentStageRef.current) {
+          gsap.set(garmentStageRef.current, {
+            clearProps: "clipPath,transform,opacity",
+          });
+        }
+      },
+    });
+    activeTl
+      .fromTo(
+        stage,
+        {
+          opacity: 0.15,
+          y: -90,
+          scaleX: 0.9,
+          scaleY: 1.07,
+          skewX: -1.8,
+          rotation: -3.2,
+          transformOrigin: "50% 8%",
+        },
+        {
+          opacity: 1,
+          y: 8,
+          scaleX: 1.03,
+          scaleY: 0.96,
+          skewX: 1.2,
+          rotation: 1.4,
+          duration: 0.46,
+          ease: "power2.out",
+        }
+      )
+      .to(stage, {
+        y: -3,
+        scaleX: 0.992,
+        scaleY: 1.014,
+        skewX: -0.4,
+        rotation: -0.5,
+        duration: 0.3,
+        ease: "sine.inOut",
+      })
+      .to(stage, {
+        y: 0,
+        scaleX: 1,
+        scaleY: 1,
+        skewX: 0,
+        rotation: 0,
+        duration: 0.32,
+        ease: "power2.out",
+      });
 
     for (const wordEl of [wordBackRef.current, wordFrontRef.current]) {
       if (wordEl) {
@@ -262,6 +544,11 @@ export function HeroShowcaseStage({
         );
       }
     }
+
+    return () => {
+      cancelled = true;
+      activeTl?.kill();
+    };
   }, [selectedLookIdx]);
 
   const handleStagePointerMove = (e: ReactPointerEvent<HTMLElement>) => {
@@ -309,6 +596,7 @@ export function HeroShowcaseStage({
   return (
     <section
       ref={sectionRef}
+      data-showcase-hero=""
       onPointerMove={handleStagePointerMove}
       onPointerLeave={handleStagePointerLeave}
       aria-label="Portada editorial en relieve 3D"
@@ -367,10 +655,16 @@ export function HeroShowcaseStage({
               ATELIER DE MODA · LA HABANA
             </div>
 
-            <h1 className="hero-copy-beat text-balance mt-4 font-editorial text-4xl font-semibold leading-[0.96] tracking-[-0.025em] text-[#FBF6EE] sm:text-6xl lg:text-[4.55rem]">
-              Ropa elegante que{" "}
-              <span className="italic font-medium text-[#E3D5BF]">
-                destaca en relieve
+            <h1 className="mt-4 font-editorial text-4xl font-semibold leading-[1.02] tracking-[-0.025em] text-[#FBF6EE] sm:text-6xl lg:text-[4.55rem]">
+              <span className="line-mask">
+                <span className="hero-title-line line-inner">
+                  Ropa elegante que
+                </span>
+              </span>
+              <span className="line-mask">
+                <span className="hero-title-line line-inner italic font-medium text-[#E3D5BF]">
+                  destaca en relieve
+                </span>
               </span>
             </h1>
 
@@ -540,28 +834,36 @@ export function HeroShowcaseStage({
               className="relative z-10 flex w-full flex-col items-center will-change-transform"
             >
               <div
-                ref={tiltLayerRef}
-                className="relative flex w-full items-center justify-center will-change-transform"
-                style={{ transformStyle: "preserve-3d" }}
+                ref={heroFlightSlotRef}
+                data-flight-source="hero"
+                className="relative aspect-[9/11] h-[39svh] max-h-[600px] min-h-[290px] w-auto sm:h-[46svh] lg:h-[68svh]"
               >
                 <div
-                  ref={garmentStageRef}
-                  className="relative aspect-[9/11] h-[39svh] max-h-[600px] min-h-[290px] w-auto sm:h-[46svh] lg:h-[68svh]"
+                  ref={tiltLayerRef}
+                  className="relative h-full w-full will-change-transform"
+                  style={{ transformStyle: "preserve-3d" }}
                 >
-                  <Image
-                    src={activeLook.cutoutSrc}
-                    alt={activeLook.name}
-                    fill
-                    sizes="(max-width: 640px) 75vw, (max-width: 1024px) 52vw, 490px"
-                    preload
-                    className="object-contain drop-shadow-[0_28px_40px_rgba(0,0,0,0.48)]"
-                  />
+                  <div
+                    ref={garmentStageRef}
+                    data-hero-drape=""
+                    className="relative h-full w-full will-change-transform"
+                  >
+                    <Image
+                      src={activeLook.cutoutSrc}
+                      alt={activeLook.name}
+                      fill
+                      sizes="(max-width: 640px) 75vw, (max-width: 1024px) 52vw, 490px"
+                      preload
+                      className="object-contain drop-shadow-[0_28px_40px_rgba(0,0,0,0.48)]"
+                    />
+                  </div>
                 </div>
               </div>
 
               {/* Sombra elíptica anclada bajo la prenda */}
               <div
                 ref={shadowRef}
+                data-flight-shadow="hero"
                 aria-hidden="true"
                 className="-mt-2 h-6 w-48 rounded-full blur-md sm:w-60"
                 style={{

@@ -2,8 +2,11 @@
 
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import gsap from "gsap";
+import { gsap } from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowRight } from "lucide-react";
+
+gsap.registerPlugin(ScrollTrigger);
 import { SHOWCASE_LOOKS } from "@/components/home/showcaseLooks";
 import { Button } from "@/components/ui/button";
 import { href } from "@/lib/router";
@@ -33,6 +36,8 @@ export function StorytellingChaptersSection({
   const garmentDriftRef = useRef<HTMLDivElement>(null);
   const pointerTiltRef = useRef<HTMLDivElement>(null);
   const modelWrapRef = useRef<HTMLDivElement>(null);
+  const storyFlightTargetRef = useRef<HTMLDivElement>(null);
+  const hasMountedLookRef = useRef(false);
   const railFillRef = useRef<HTMLDivElement>(null);
 
   const quickTiltXRef = useRef<((v: number) => void) | null>(null);
@@ -105,6 +110,64 @@ export function StorytellingChaptersSection({
     quickShiftXRef.current?.(0);
     quickShiftYRef.current?.(0);
   };
+
+  // Caída suave al cambiar de look dentro de la vitrina de detalles
+  useEffect(() => {
+    if (!hasMountedLookRef.current) {
+      hasMountedLookRef.current = true;
+      return;
+    }
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    const target = storyFlightTargetRef.current;
+    if (!target) return;
+    gsap.killTweensOf(target);
+    gsap
+      .timeline({
+        onComplete: () => {
+          gsap.set(target, { clearProps: "transform" });
+        },
+      })
+      .fromTo(
+        target,
+        { y: -28, scaleY: 1.04, scaleX: 0.95, rotation: -2.2, transformOrigin: "50% 8%" },
+        { y: 4, scaleY: 0.976, scaleX: 1.018, rotation: 0.8, duration: 0.42, ease: "power2.out" }
+      )
+      .to(target, { y: 0, scaleY: 1, scaleX: 1, rotation: 0, duration: 0.34, ease: "power2.out" });
+  }, [selectedLookIdx]);
+
+  // Caída suave al entrar en móvil (< 1024px) cuando la prenda asoma en pantalla
+  useEffect(() => {
+    const mm = gsap.matchMedia();
+    mm.add("(max-width: 1023px) and (prefers-reduced-motion: no-preference)", () => {
+      const target = storyFlightTargetRef.current;
+      if (!target) return;
+      gsap.fromTo(
+        target,
+        { y: -38, scaleY: 1.05, scaleX: 0.94, rotation: -2, opacity: 0.2, transformOrigin: "50% 8%" },
+        {
+          y: 0,
+          scaleY: 1,
+          scaleX: 1,
+          rotation: 0,
+          opacity: 1,
+          duration: 0.72,
+          ease: "power3.out",
+          clearProps: "transform,opacity",
+          scrollTrigger: {
+            trigger: target,
+            start: "top 86%",
+            once: true,
+          },
+        }
+      );
+    });
+    return () => mm.revert();
+  }, []);
 
   // Scrollytelling contextual guiado por progreso + parallax multiplano
   useEffect(() => {
@@ -339,52 +402,79 @@ export function StorytellingChaptersSection({
                     }}
                     className="relative aspect-[9/11] h-[84%] max-h-[505px] w-auto will-change-transform"
                   >
-                <Image
-                  src={activeLook.cutoutSrc}
-                  alt={activeLook.name}
-                  fill
-                  sizes="(max-width: 1024px) 78vw, 460px"
-                  className="object-contain drop-shadow-[0_24px_34px_rgba(34,28,21,0.26)]"
-                />
-
-                {/* Hotspots anclados a coordenadas anatómicas exactas */}
-                {activeLook.hotspots.map((spot, idx) => {
-                  const active = idx === activeChapter;
-                  return (
-                    <button
-                      key={spot.title}
-                      type="button"
-                      onClick={() => jumpToChapter(idx)}
-                      aria-label={`Detalle 0${idx + 1}: ${spot.title}`}
-                      style={{ top: spot.top, left: spot.left }}
-                      className={cn(
-                        "absolute z-20 -translate-x-1/2 -translate-y-1/2 transition duration-300",
-                        active ? "scale-100 opacity-100" : "scale-90 opacity-60 hover:opacity-100"
-                      )}
+                    {/* Blanco receptor del puente Hero -> Storytelling */}
+                    <div
+                      ref={storyFlightTargetRef}
+                      data-flight-target="story"
+                      className="relative h-full w-full will-change-transform"
                     >
-                      <span
-                        className={cn(
-                          "relative flex h-5 w-5 items-center justify-center rounded-full border-2 shadow-card",
-                          active
-                            ? "border-[#FFFDF9] bg-foreground"
-                            : "border-foreground/40 bg-[#FFFDF9]"
-                        )}
-                      >
-                        {active && (
-                          <span className="absolute inset-0 animate-ping rounded-full bg-camel/65" />
-                        )}
-                        <span
-                          className={cn(
-                            "relative h-1.5 w-1.5 rounded-full",
-                            active ? "bg-[#F7F1E8]" : "bg-foreground"
-                          )}
-                        />
-                      </span>
-                    </button>
-                  );
-                })}
+                      <Image
+                        src={activeLook.cutoutSrc}
+                        alt={activeLook.name}
+                        fill
+                        sizes="(max-width: 1024px) 78vw, 460px"
+                        className="object-contain drop-shadow-[0_24px_34px_rgba(34,28,21,0.26)]"
+                      />
+                    </div>
+
+                    {/* Hotspots anclados a coordenadas anatómicas exactas */}
+                    <div
+                      data-flight-hotspots="story"
+                      className="pointer-events-none absolute inset-0 z-20 will-change-transform [&>button]:pointer-events-auto"
+                    >
+                      {activeLook.hotspots.map((spot, idx) => {
+                        const active = idx === activeChapter;
+                        return (
+                          <button
+                            key={spot.title}
+                            type="button"
+                            onClick={() => jumpToChapter(idx)}
+                            aria-label={`Detalle 0${idx + 1}: ${spot.title}`}
+                            style={{ top: spot.top, left: spot.left }}
+                            className={cn(
+                              "absolute -translate-x-1/2 -translate-y-1/2 transition duration-300",
+                              active ? "scale-100 opacity-100" : "scale-90 opacity-60 hover:opacity-100"
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                "relative flex h-5 w-5 items-center justify-center rounded-full border-2 shadow-card",
+                                active
+                                  ? "border-[#FFFDF9] bg-foreground"
+                                  : "border-foreground/40 bg-[#FFFDF9]"
+                              )}
+                            >
+                              {active && (
+                                <span className="absolute inset-0 animate-ping rounded-full bg-camel/65" />
+                              )}
+                              <span
+                                className={cn(
+                                  "relative h-1.5 w-1.5 rounded-full",
+                                  active ? "bg-[#F7F1E8]" : "bg-foreground"
+                                )}
+                              />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
+              </div>
+
+              {/* Sombra de contacto suave bajo la prenda al aterrizar en #FAF6EE */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-10 left-1/2 -translate-x-1/2"
+              >
+                <div
+                  data-flight-shadow="story"
+                  className="h-5 w-44 rounded-full blur-md will-change-transform sm:w-52"
+                  style={{
+                    background:
+                      "radial-gradient(ellipse at center, rgba(34, 28, 21, 0.22) 0%, transparent 72%)",
+                  }}
+                />
               </div>
 
               {/* Etiqueta contextual flotante del detalle iluminado */}

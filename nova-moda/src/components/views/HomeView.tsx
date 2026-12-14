@@ -12,8 +12,10 @@ import {
   Truck,
   Undo2,
 } from "lucide-react";
+import { GarmentFlightBridge } from "@/components/home/GarmentFlightBridge";
 import { HeroShowcaseStage } from "@/components/home/HeroShowcaseStage";
 import { LookbookMotionSection } from "@/components/home/LookbookMotionSection";
+import { SHOWCASE_LOOKS } from "@/components/home/showcaseLooks";
 import { StorytellingChaptersSection } from "@/components/home/StorytellingChaptersSection";
 import { CategoryCard } from "@/components/shop/CategoryCard";
 import { LazyImage } from "@/components/shop/LazyImage";
@@ -171,6 +173,12 @@ export function HomeView() {
         selectedLookIdx={selectedLookIdx}
         onSelectLook={setSelectedLookIdx}
         categories={categories}
+      />
+
+      {/* Puente compartido Hero -> Capítulos en escritorio (>= 1024px) */}
+      <GarmentFlightBridge
+        rootRef={rootRef}
+        activeLook={SHOWCASE_LOOKS[selectedLookIdx] ?? SHOWCASE_LOOKS[0]}
       />
 
       {/* ── 3. Categorías (carga rápida independiente) ────────── */}
