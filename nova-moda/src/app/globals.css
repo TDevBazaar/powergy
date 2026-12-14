@@ -280,6 +280,20 @@ html[data-launch-splash="leaving"] [data-launch-splash-overlay] {
   display: block;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  html[data-hero-intro="armed"] [data-hero-drape],
+  html[data-hero-intro="armed"] .hero-title-line,
+  html[data-hero-intro="armed"] .hero-copy-beat,
+  html[data-hero-intro="armed"] [data-hero-wordmark] {
+    opacity: 0;
+  }
+
+  html[data-hero-intro="armed"] [data-flight-shadow="hero"] {
+    opacity: 0.08;
+    transform: scale(0.25, 0.45);
+  }
+}
+
 .hero-wordmark-outline {
   color: transparent;
   -webkit-text-stroke: 1px rgb(247 241 232 / 0.24);

@@ -1,7 +1,13 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
@@ -15,6 +21,9 @@ import type { Category, Product } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
+
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 interface HeroShowcaseStageProps {
   selectedLookIdx: number;
@@ -199,14 +208,16 @@ export function HeroShowcaseStage({
   );
 
   // Entrada editorial sincronizada tras el splash + caída física de tela real
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const prevIdx = prevLookIdxRef.current;
     const isInitialMount = prevIdx === null || prevIdx === selectedLookIdx;
 
     if (
       typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      (window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+        (isInitialMount && window.scrollY > 40))
     ) {
+      delete document.documentElement.dataset.heroIntro;
       prevLookIdxRef.current = selectedLookIdx;
       return;
     }
@@ -214,7 +225,10 @@ export function HeroShowcaseStage({
     const stage = garmentStageRef.current;
     const shadow = shadowRef.current;
     const section = sectionRef.current;
-    if (!stage || !section) return;
+    if (!stage || !section) {
+      delete document.documentElement.dataset.heroIntro;
+      return;
+    }
 
     let cancelled = false;
     let activeTl: gsap.core.Timeline | null = null;
@@ -266,6 +280,7 @@ export function HeroShowcaseStage({
       const startDropSequence = () => {
         if (cancelled) return;
         prevLookIdxRef.current = selectedLookIdx;
+        delete document.documentElement.dataset.heroIntro;
 
         // Entrada lenta y pausada de las letras del Hero (título en máscara + bloques escalonados)
         if (wordBackRef.current) {
@@ -455,6 +470,7 @@ export function HeroShowcaseStage({
 
       return () => {
         cancelled = true;
+        delete document.documentElement.dataset.heroIntro;
         observer?.disconnect();
         if (fallbackTimer !== null) window.clearTimeout(fallbackTimer);
         if (imgEl && onImgLoad) imgEl.removeEventListener("load", onImgLoad);
@@ -632,6 +648,7 @@ export function HeroShowcaseStage({
           <div ref={wordBackPointerRef} className="will-change-transform">
             <div
               ref={wordBackRef}
+              data-hero-wordmark=""
               className="text-center lg:pr-[4vw] lg:text-right"
             >
               <span
@@ -754,7 +771,7 @@ export function HeroShowcaseStage({
                       `/producto/${encodeURIComponent(promo.slug || promo.id)}`
                     )
                   }
-                  className="hero-promo-card group inline-flex max-w-full items-center gap-3 rounded-2xl border border-[#FFFDF9]/25 bg-[#FFFDF9]/94 p-2.5 pr-4 text-left text-[#221C15] shadow-soft backdrop-blur-md transition duration-200 hover:-translate-y-0.5 hover:bg-[#FFFDF9]"
+                  className="hero-promo-card animate-nova-enter group inline-flex max-w-full items-center gap-3 rounded-2xl border border-[#FFFDF9]/25 bg-[#FFFDF9]/94 p-2.5 pr-4 text-left text-[#221C15] shadow-soft backdrop-blur-md transition duration-200 hover:-translate-y-0.5 hover:bg-[#FFFDF9]"
                 >
                   <LazyImage
                     src={promo.images[0]}

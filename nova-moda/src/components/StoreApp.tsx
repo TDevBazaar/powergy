@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { Compass, Loader2 } from "lucide-react";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
@@ -148,21 +148,12 @@ function CurrentView({
   }
 }
 
-const emptySubscribe = () => () => {};
-const getClientSnapshot = () => true;
-const getServerSnapshot = () => false;
-
 export function StoreApp({
   initialProduct = null,
   initialSellerBundle = null,
 }: StoreAppProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const route = useRoute();
-  const mounted = useSyncExternalStore(
-    emptySubscribe,
-    getClientSnapshot,
-    getServerSnapshot
-  );
 
   // Recuerda el enlace de afiliado (?aff=handle) o legacy (?v=codigo) durante 7 días
   useEffect(() => {
@@ -176,14 +167,10 @@ export function StoreApp({
         <MobileMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
       )}
       <main className="flex-1">
-        {mounted || initialProduct || initialSellerBundle ? (
-          <CurrentView
-            initialProduct={initialProduct}
-            initialSellerBundle={initialSellerBundle}
-          />
-        ) : (
-          <HomeView />
-        )}
+        <CurrentView
+          initialProduct={initialProduct}
+          initialSellerBundle={initialSellerBundle}
+        />
       </main>
       <Footer />
     </div>
